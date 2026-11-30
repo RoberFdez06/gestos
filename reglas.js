@@ -3,23 +3,63 @@
 // Puntos de la mano (MediaPipe, 21 puntos). p[n] tiene x e y entre 0 y 1.
 // La y crece hacia abajo: el punto más alto tiene la y más pequeña.
 //   0 muñeca
-//   1-4 pulgar        (4 = punta)
+//   1-4 pulgar        (2 = nudillo, 4 = punta)
 //   5-8 índice        (5 = nudillo, 6 = articulación del medio, 8 = punta)
 //   9-12 corazón      (9 = nudillo, 10 = articulación, 12 = punta)
 //   13-16 anular      (13 = nudillo, 14 = articulación, 16 = punta)
 //   17-20 meñique     (17 = nudillo, 18 = articulación, 20 = punta)
-// Las reglas suponen la mano con los dedos hacia arriba y entera en la imagen.
+//
+// Todas las medidas se dividen por el tamaño de la mano (muñeca 0 a nudillo
+// del corazón 9). Así da igual si la mano está cerca o lejos de la cámara.
+
+// ---------- Umbrales ----------
+
+const MARGEN_BORDE = 0.02; // la mano entera debe estar dentro de la imagen
+const RECTA_MIN = 0.75; // cuánto debe apuntar la mano hacia arriba (1 = vertical)
+const ESTIRADO = 1.2; // punta al menos un 20 % más lejos de la muñeca que la articulación
+const DOBLADO = 1.0; // punta más cerca de la muñeca que la articulación
+const PULGAR_ABIERTO = 0.7; // punta del pulgar 4 lejos del nudillo del índice 5
 
 // ---------- Funciones de ayuda ----------
-
-// ¿Está el dedo levantado? La punta está más arriba que su articulación.
-function levantado(p, punta, articulacion) {
-  return p[punta].y < p[articulacion].y;
-}
 
 // Distancia entre dos puntos de la imagen.
 function distancia(p, a, b) {
   return Math.hypot(p[a].x - p[b].x, p[a].y - p[b].y);
+}
+
+// ¿Está el dedo levantado? La punta está bastante más lejos de la muñeca 0
+// que su articulación y además más arriba en la pantalla.
+// Medir desde la muñeca funciona aunque la mano esté un poco girada.
+function levantado(p, punta, articulacion) {
+  const lejos = distancia(p, 0, punta) / distancia(p, 0, articulacion) > ESTIRADO;
+  return lejos && p[punta].y < p[articulacion].y;
+}
+
+// ¿Está el dedo doblado del todo? La punta queda más cerca de la muñeca
+// que su articulación, es decir, el dedo vuelve hacia la palma.
+function doblado(p, punta, articulacion) {
+  return distancia(p, 0, punta) / distancia(p, 0, articulacion) < DOBLADO;
+}
+
+// Devuelve un aviso si la mano no está bien puesta, o null si está bien.
+// Lo usa index.html para decir qué corregir.
+function comprobarPostura(p) {
+  for (const punto of p) {
+    if (punto.x < MARGEN_BORDE || punto.x > 1 - MARGEN_BORDE ||
+        punto.y < MARGEN_BORDE || punto.y > 1 - MARGEN_BORDE) {
+      return "Mete la mano entera en la imagen.";
+    }
+  }
+  // La muñeca 0 debe estar debajo del nudillo del corazón 9.
+  // vertical = 1 si la mano apunta recta hacia arriba, -1 si apunta abajo.
+  const vertical = (p[0].y - p[9].y) / distancia(p, 0, 9);
+  if (vertical < 0) {
+    return "Mano boca abajo. Ponla con los dedos hacia arriba.";
+  }
+  if (vertical < RECTA_MIN) {
+    return "Mano torcida. Ponla más recta hacia arriba.";
+  }
+  return null;
 }
 
 // ---------- Acciones ----------
@@ -59,60 +99,81 @@ const ACCIONES = {
 // ---------- Reglas ----------
 
 // Devuelve el nombre del gesto (clave de ACCIONES) o null si no reconoce nada.
+// Si un dedo no está claramente arriba ni claramente doblado no se acepta
+// ninguna letra. Es mejor no decir nada que decir una letra mala.
 function interpretar(p) {
-  const t = distancia(p, 0, 9); // tamaño de la mano: muñeca a nudillo del corazón
+  // Sin la mano recta y entera no se reconoce nada.
+  if (comprobarPostura(p) !== null) {
+    return null;
+  }
 
-  // Dedos levantados (punta más arriba que su articulación)
+  const t = distancia(p, 0, 9); // tamaño de la mano
+
+  // Arriba: punta 8, 12, 16, 20 lejos de la muñeca y por encima de 6, 10, 14, 18
   const indice = levantado(p, 8, 6);
   const corazon = levantado(p, 12, 10);
   const anular = levantado(p, 16, 14);
   const menique = levantado(p, 20, 18);
 
-  // Pulgar abierto: su punta (4) está lejos del nudillo del índice (5).
-  const pulgarAbierto = distancia(p, 4, 5) / t > 0.7;
+  // Doblados: la punta vuelve hacia la palma
+  const indiceDob = doblado(p, 8, 6);
+  const corazonDob = doblado(p, 12, 10);
+  const anularDob = doblado(p, 16, 14);
+  const meniqueDob = doblado(p, 20, 18);
 
-  // O: punta del pulgar (4) casi tocando la punta del índice (8), con el
-  // índice curvado hacia fuera (su punta 8 lejos de su nudillo 5; en un puño
-  // la punta queda pegada a la palma) y corazón, anular y meñique no levantados.
-  if (distancia(p, 4, 8) / t < 0.3 && distancia(p, 8, 5) / t > 0.25 &&
-      !corazon && !anular && !menique) {
+  // Pulgar abierto: su punta 4 lejos del nudillo del índice 5
+  const pulgarAbierto = distancia(p, 4, 5) / t > PULGAR_ABIERTO;
+  // Pulgar recogido: su punta 4 cerca de la palma
+  const pulgarRecogido = distancia(p, 4, 5) / t < 0.55;
+
+  // O: punta del pulgar 4 tocando la punta del índice 8, con el índice
+  // curvado hacia fuera (punta 8 lejos de su nudillo 5) y los otros tres
+  // dedos sin levantar.
+  if (distancia(p, 4, 8) / t < 0.25 && distancia(p, 8, 5) / t > 0.25 &&
+      !indice && !corazon && !anular && !menique) {
     return "O";
   }
 
-  // B: los cuatro dedos levantados y el pulgar cruzado (no abierto).
-  if (indice && corazon && anular && menique && !pulgarAbierto) {
+  // B: los cuatro dedos arriba, juntos (punta del índice 8 cerca de la del
+  // meñique 20) y el pulgar recogido sobre la palma.
+  if (indice && corazon && anular && menique && pulgarRecogido &&
+      distancia(p, 8, 20) / t < 0.75) {
     return "B";
   }
 
-  // W: índice, corazón y anular levantados; meñique no.
-  if (indice && corazon && anular && !menique) {
+  // W: índice, corazón y anular arriba. Meñique 20 doblado.
+  if (indice && corazon && anular && meniqueDob) {
     return "W";
   }
 
-  // V: índice y corazón levantados y separados (puntas 8 y 12 lejos);
-  // anular y meñique no.
-  if (indice && corazon && !anular && !menique && distancia(p, 8, 12) / t > 0.35) {
+  // V: índice y corazón arriba y separados (puntas 8 y 12 lejos).
+  // Anular y meñique doblados.
+  if (indice && corazon && anularDob && meniqueDob && distancia(p, 8, 12) / t > 0.3) {
     return "V";
   }
 
-  // L: solo el índice levantado y el pulgar abierto formando una ele.
-  if (indice && !corazon && !anular && !menique && pulgarAbierto) {
+  // L: solo el índice arriba y el pulgar abierto hacia el lado.
+  // La punta del pulgar 4 queda más baja que la articulación del índice 6.
+  if (indice && corazonDob && anularDob && meniqueDob && pulgarAbierto &&
+      p[4].y > p[6].y) {
     return "L";
   }
 
-  // Y: solo el meñique levantado y el pulgar abierto.
-  if (menique && !indice && !corazon && !anular && pulgarAbierto) {
+  // Y: solo el meñique arriba y el pulgar abierto.
+  if (menique && indiceDob && corazonDob && anularDob && pulgarAbierto) {
     return "Y";
   }
 
-  // I: solo el meñique levantado y el pulgar recogido.
-  if (menique && !indice && !corazon && !anular && !pulgarAbierto) {
+  // I: solo el meñique arriba y el pulgar recogido.
+  if (menique && indiceDob && corazonDob && anularDob && pulgarRecogido) {
     return "I";
   }
 
-  // A: puño (ningún dedo levantado) con el pulgar hacia arriba, su punta (4)
-  // por encima del nudillo del índice (5).
-  if (!indice && !corazon && !anular && !menique && p[4].y < p[5].y) {
+  // A: puño con los cuatro dedos doblados y el pulgar pegado al lado del
+  // índice. Su punta 4 por encima del nudillo del índice 5 y cerca de la
+  // articulación del índice 6.
+  if (indiceDob && corazonDob && anularDob && meniqueDob &&
+      p[4].y < p[5].y && distancia(p, 4, 6) / t < 0.6) {
     return "A";
   }
 

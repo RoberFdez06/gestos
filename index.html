@@ -15,7 +15,7 @@
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE v3</h1>
+  <h1>Traductor de signos LSE v4</h1>
   <p id="estado">Pulsa «Empezar cámara» y pon la mano delante, con los dedos hacia arriba.</p>
   <div id="escenario">
     <video id="video" autoplay playsinline muted></video>
@@ -76,6 +76,9 @@
         baseOptions: { modelAssetPath: MODELO, delegate: delegado },
         runningMode: "VIDEO",
         numHands: 1,
+        minHandDetectionConfidence: 0.7, // más exigente: menos letras falsas
+        minHandPresenceConfidence: 0.7,
+        minTrackingConfidence: 0.7,
       });
       try {
         return await HandLandmarker.createFromOptions(vision, opciones("GPU"));
@@ -130,8 +133,12 @@
       } else if (gesto && !ejecutado) {
         const pct = Math.min(100, Math.round(((ahora - desde) / TIEMPO_MANTENER) * 100));
         estado.textContent = "Letra " + gesto + ": mantén quieta " + pct + " %";
+      } else if (!p) {
+        estado.textContent = "No veo la mano. Ponla delante con buena luz.";
+      } else if (comprobarPostura(p)) {
+        estado.textContent = comprobarPostura(p);
       } else if (!gesto) {
-        estado.textContent = "Pon la mano con los dedos hacia arriba.";
+        estado.textContent = "Mano bien puesta. Haz una de las 8 letras.";
       }
       // La letra debe mantenerse TIEMPO_MANTENER y haber pasado la PAUSA desde la anterior
       if (gesto && !ejecutado &&
