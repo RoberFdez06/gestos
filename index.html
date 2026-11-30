@@ -6,21 +6,29 @@
   <title>Traductor de signos LSE</title>
   <style>
     body { font-family: Arial, sans-serif; margin: 0; padding: 12px; background: #ffffff; color: #000000; }
-    h1 { font-size: 20px; margin: 0 0 8px 0; }
-    #escenario { position: relative; width: 100%; max-width: 480px; aspect-ratio: 3 / 4; background: #000000; transform: scaleX(-1); }
+    h1 { font-size: 20px; margin: 0 0 6px 0; }
+    h2 { font-size: 15px; margin: 8px 0 6px 0; }
+    #letras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .letra { border: 2px solid #c7d2fe; border-radius: 8px; padding: 6px; background: #eef2ff; }
+    .letra b { font-size: 24px; display: block; }
+    .letra span { font-size: 11px; line-height: 1.2; display: block; }
+    .letra.activa { border-color: #0b5394; background: #cfe0ff; }
+    .letra.hecha { border-color: #14532d; background: #d9f2e0; }
+    #escenario { position: relative; width: 100%; max-width: 480px; aspect-ratio: 3 / 4; background: #000000; transform: scaleX(-1); margin-top: 10px; }
     #video, #lienzo { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
     button { font-size: 16px; padding: 10px 14px; margin: 8px 8px 0 0; }
-    #resultado { font-size: 28px; font-weight: bold; margin: 12px 0; min-height: 40px; }
-    #estado { font-size: 14px; color: #444444; }
+    #resultado { font-size: 28px; font-weight: bold; margin: 10px 0 4px 0; min-height: 36px; }
+    #estado { font-size: 16px; font-weight: bold; margin: 6px 0 2px 0; }
+    #dedos { font-size: 13px; color: #444444; min-height: 18px; }
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE v4</h1>
-  <p id="estado">Pulsa «Empezar cámara» y pon la mano delante, con los dedos hacia arriba.</p>
-  <div id="escenario">
-    <video id="video" autoplay playsinline muted></video>
-    <canvas id="lienzo"></canvas>
-  </div>
+  <h1>Traductor de signos LSE v5</h1>
+  <h2>Letras disponibles</h2>
+  <div id="letras"></div>
+
+  <p id="estado">Pulsa «Empezar cámara» y pon la mano delante con los dedos hacia arriba.</p>
+  <div id="dedos"></div>
   <div id="resultado">—</div>
   <button id="botonCamara">Empezar cámara</button>
   <button onclick="borrarPalabra()">Borrar palabra</button>
@@ -28,6 +36,10 @@
   <label style="display:block; margin-top:10px;">
     <input type="checkbox" id="verNumeros"> Mostrar el número de cada punto
   </label>
+  <div id="escenario">
+    <video id="video" autoplay playsinline muted></video>
+    <canvas id="lienzo"></canvas>
+  </div>
 
   <!-- Las reglas de los gestos están en reglas.js -->
   <script src="reglas.js"></script>
@@ -45,6 +57,16 @@
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(voz);
     }
+
+    // Tarjetas con las letras disponibles, sacadas de LETRAS en reglas.js
+    const cajaLetras = document.getElementById("letras");
+    for (const letra in LETRAS) {
+      const div = document.createElement("div");
+      div.className = "letra";
+      div.id = "letra-" + letra;
+      div.innerHTML = "<b>" + letra + "</b><span>" + LETRAS[letra] + "</span>";
+      cajaLetras.appendChild(div);
+    }
   </script>
 
   <script type="module">
@@ -52,19 +74,27 @@
 
     const MODELO = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
     const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+
     const TIEMPO_MANTENER = 2000; // ms que hay que mantener la letra quieta
     const PAUSA_ENTRE_LETRAS = 3000; // ms de espera tras una letra antes de aceptar otra
+    const SUAVIZADO = 0.5; // mezcla cada fotograma con el anterior para quitar temblor
+    const VENTANA = 12; // fotogramas que se miran para votar
+    const VOTOS_MIN = 9; // de esos, cuántos deben dar la misma letra
 
     const video = document.getElementById("video");
     const lienzo = document.getElementById("lienzo");
     const ctx = lienzo.getContext("2d");
     const estado = document.getElementById("estado");
+    const dedos = document.getElementById("dedos");
     const verNumeros = document.getElementById("verNumeros");
 
     const UNIONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
                      [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 
     let detector = null;
+    let suaveP = null;
+    let suaveW = null;
+    const historial = [];
     let gestoActual = null;
     let desde = 0;
     let ultimaLetra = -10000;
@@ -76,7 +106,7 @@
         baseOptions: { modelAssetPath: MODELO, delegate: delegado },
         runningMode: "VIDEO",
         numHands: 1,
-        minHandDetectionConfidence: 0.7, // más exigente: menos letras falsas
+        minHandDetectionConfidence: 0.7, // más exigente: menos manos falsas
         minHandPresenceConfidence: 0.7,
         minTrackingConfidence: 0.7,
       });
@@ -84,6 +114,34 @@
         return await HandLandmarker.createFromOptions(vision, opciones("GPU"));
       } catch (e) {
         return await HandLandmarker.createFromOptions(vision, opciones("CPU"));
+      }
+    }
+
+    // Mezcla los puntos nuevos con los anteriores para que no tiemblen
+    function suavizar(anterior, nuevo) {
+      if (!anterior) return nuevo.map((q) => ({ x: q.x, y: q.y, z: q.z }));
+      return nuevo.map((q, i) => ({
+        x: anterior[i].x + SUAVIZADO * (q.x - anterior[i].x),
+        y: anterior[i].y + SUAVIZADO * (q.y - anterior[i].y),
+        z: anterior[i].z + SUAVIZADO * (q.z - anterior[i].z),
+      }));
+    }
+
+    // Guarda la letra de cada fotograma y devuelve la que se repite VOTOS_MIN veces
+    function votar(letra) {
+      historial.push(letra);
+      if (historial.length > VENTANA) historial.shift();
+      const cuenta = {};
+      for (const l of historial) if (l) cuenta[l] = (cuenta[l] || 0) + 1;
+      for (const l in cuenta) if (cuenta[l] >= VOTOS_MIN) return l;
+      return null;
+    }
+
+    function marcarTarjeta(letra, clase) {
+      for (const l in LETRAS) {
+        const t = document.getElementById("letra-" + l);
+        t.classList.remove("activa", "hecha");
+        if (l === letra) t.classList.add(clase);
       }
     }
 
@@ -99,8 +157,8 @@
         ctx.lineTo(p[b].x * w, p[b].y * h);
         ctx.stroke();
       }
-      ctx.fillStyle = "#ff1744";
       p.forEach((pt, i) => {
+        ctx.fillStyle = "#ff1744";
         ctx.beginPath();
         ctx.arc(pt.x * w, pt.y * h, 5, 0, 2 * Math.PI);
         ctx.fill();
@@ -113,39 +171,47 @@
           ctx.font = "bold 16px Arial";
           ctx.fillText(String(i), 0, 0);
           ctx.restore();
-          ctx.fillStyle = "#ff1744";
         }
       });
     }
 
-    function procesar(p) {
-      const gesto = p ? interpretar(p) : null;
+    function procesar(p, w) {
       const ahora = performance.now();
+      const gesto = votar(p ? interpretar(p, w) : null);
+
       if (gesto !== gestoActual) {
         gestoActual = gesto;
         desde = ahora;
         ejecutado = false;
       }
-      // Aviso en pantalla: pausa entre letras o cuenta atrás de la letra
+
+      // Mensaje para el usuario
+      dedos.textContent = p ? "Veo: " + describirDedos(w) : "";
       if (ahora - ultimaLetra < PAUSA_ENTRE_LETRAS) {
         const faltan = Math.ceil((PAUSA_ENTRE_LETRAS - (ahora - ultimaLetra)) / 1000);
         estado.textContent = "Cambia de signo. Siguiente letra en " + faltan + " s";
+      } else if (!p) {
+        estado.textContent = "No veo la mano. Ponla delante con buena luz.";
+        marcarTarjeta(null);
+      } else if (comprobarPostura(p)) {
+        estado.textContent = comprobarPostura(p);
+        marcarTarjeta(null);
       } else if (gesto && !ejecutado) {
         const pct = Math.min(100, Math.round(((ahora - desde) / TIEMPO_MANTENER) * 100));
         estado.textContent = "Letra " + gesto + ": mantén quieta " + pct + " %";
-      } else if (!p) {
-        estado.textContent = "No veo la mano. Ponla delante con buena luz.";
-      } else if (comprobarPostura(p)) {
-        estado.textContent = comprobarPostura(p);
+        marcarTarjeta(gesto, "activa");
       } else if (!gesto) {
-        estado.textContent = "Mano bien puesta. Haz una de las 8 letras.";
+        estado.textContent = "Mano bien puesta. Haz una de las letras de arriba.";
+        marcarTarjeta(null);
       }
+
       // La letra debe mantenerse TIEMPO_MANTENER y haber pasado la PAUSA desde la anterior
       if (gesto && !ejecutado &&
           ahora - desde >= TIEMPO_MANTENER &&
           ahora - ultimaLetra >= PAUSA_ENTRE_LETRAS) {
         ejecutado = true;
         ultimaLetra = ahora;
+        marcarTarjeta(gesto, "hecha");
         ACCIONES[gesto]();
       }
     }
@@ -157,9 +223,15 @@
           lienzo.height = video.videoHeight;
         }
         const r = detector.detectForVideo(video, performance.now());
-        const p = r.landmarks && r.landmarks.length > 0 ? r.landmarks[0] : null;
-        dibujar(p);
-        procesar(p);
+        if (r.landmarks && r.landmarks.length > 0) {
+          suaveP = suavizar(suaveP, r.landmarks[0]);
+          suaveW = suavizar(suaveW, r.worldLandmarks[0]);
+        } else {
+          suaveP = null;
+          suaveW = null;
+        }
+        dibujar(suaveP);
+        procesar(suaveP, suaveW);
       }
       requestAnimationFrame(bucle);
     }
