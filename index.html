@@ -15,7 +15,7 @@
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE</h1>
+  <h1>Traductor de signos LSE v3</h1>
   <p id="estado">Pulsa «Empezar cámara» y pon la mano delante, con los dedos hacia arriba.</p>
   <div id="escenario">
     <video id="video" autoplay playsinline muted></video>
@@ -52,8 +52,8 @@
 
     const MODELO = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
     const WASM = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
-    const TIEMPO_MANTENER = 1000; // ms que hay que mantener la letra quieta
-    const PAUSA_ENTRE_LETRAS = 1500; // ms de espera tras una letra antes de aceptar otra
+    const TIEMPO_MANTENER = 2000; // ms que hay que mantener la letra quieta
+    const PAUSA_ENTRE_LETRAS = 3000; // ms de espera tras una letra antes de aceptar otra
 
     const video = document.getElementById("video");
     const lienzo = document.getElementById("lienzo");
@@ -122,6 +122,16 @@
         gestoActual = gesto;
         desde = ahora;
         ejecutado = false;
+      }
+      // Aviso en pantalla: pausa entre letras o cuenta atrás de la letra
+      if (ahora - ultimaLetra < PAUSA_ENTRE_LETRAS) {
+        const faltan = Math.ceil((PAUSA_ENTRE_LETRAS - (ahora - ultimaLetra)) / 1000);
+        estado.textContent = "Cambia de signo. Siguiente letra en " + faltan + " s";
+      } else if (gesto && !ejecutado) {
+        const pct = Math.min(100, Math.round(((ahora - desde) / TIEMPO_MANTENER) * 100));
+        estado.textContent = "Letra " + gesto + ": mantén quieta " + pct + " %";
+      } else if (!gesto) {
+        estado.textContent = "Pon la mano con los dedos hacia arriba.";
       }
       // La letra debe mantenerse TIEMPO_MANTENER y haber pasado la PAUSA desde la anterior
       if (gesto && !ejecutado &&
