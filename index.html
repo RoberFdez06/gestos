@@ -28,7 +28,7 @@
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE v10</h1>
+  <h1>Traductor de signos LSE v11</h1>
   <h2>Letras disponibles</h2>
   <div id="letras"></div>
 
@@ -82,7 +82,7 @@
 
     // Todas las letras que se pueden entrenar. Las que llevan movimiento
     // se entrenan con la forma quieta de la mano.
-    const ALFABETO = "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ".split("");
+    const ALFABETO = ["A","B","C","CH","D","E","F","G","H","I","J","K","L","LL","M","N","Ñ","O","P","Q","R","RR","S","T","U","V","W","X","Y","Z"];
 
     // Tarjetas con las letras disponibles. Con IA: las entrenadas. Sin IA: las de reglas.js
     function pintarLetras(lista) {
@@ -129,10 +129,9 @@
     const cuentaEjemplos = document.getElementById("cuentaEjemplos");
     const usarReglas = document.getElementById("usarReglas");
     usarReglas.onchange = () => actualizarFuente();
-    const GUARDADO = "modeloSignosLSE";
+    const GUARDADO = "modeloSignosLSE2"; // v2: números calculados desde la imagen
 
     let detector = null;
-    let zurda = false;
     let letraEntreno = "A";
     let grabandoHasta = 0;
     let preparandoHasta = 0;
@@ -170,16 +169,22 @@
       const total = modelo.ejemplos.length;
       fuente.textContent = usarReglas.checked
         ? "Reconoce con: reglas de reglas.js"
-        : hayModelo()
-          ? "Reconoce con: IA entrenada con tu mano (" + total + " ejemplos)"
-          : "La IA no tiene letras. Abre Entrenar la IA y graba tus letras.";
+        : !hayRed()
+          ? "Cargando la IA…"
+          : "Reconoce con: IA entrenada en LSE" + (total ? " + " + total + " ejemplos tuyos" : "");
       const entrenadas = ALFABETO.filter((l) => c[l]);
-      cuentaEjemplos.textContent = "Ejemplos: " +
+      cuentaEjemplos.textContent = "Tus ejemplos: " +
         [...entrenadas, NADA].map((l) => l + " " + (c[l] || 0)).join(" · ");
-      pintarLetras(usarReglas.checked ? Object.keys(LETRAS) : entrenadas);
+      const orden = (a, b) => ALFABETO.indexOf(a.slice(0, 1)) - ALFABETO.indexOf(b.slice(0, 1)) || a.length - b.length;
+      pintarLetras(usarReglas.checked ? Object.keys(LETRAS) : letrasDisponibles().sort(orden));
     }
 
     async function cargarModeloInicial() {
+      try {
+        await cargarRed("red_lse.json?v=" + Date.now());
+      } catch (e) {
+        estado.textContent = "No he podido cargar la IA. Revisa tu internet.";
+      }
       try {
         const local = localStorage.getItem(GUARDADO);
         if (local) {
@@ -254,7 +259,7 @@
       }
       if (ahora < grabandoHasta) {
         if (p && !comprobarDentro(p) && fotogramaGrabado++ % 3 === 0) {
-          anadirEjemplo(letraEntreno, w, zurda);
+          anadirEjemplo(letraEntreno, p, video.videoWidth, video.videoHeight);
           grabadosAhora++;
         }
         estado.textContent = "Grabando " + letraEntreno + "… mueve un poco la mano. " + Math.ceil((grabandoHasta - ahora) / 1000) + " s";
@@ -344,7 +349,7 @@
       const aviso = p ? (reglas ? comprobarPostura(p) : comprobarDentro(p)) : null;
       let letra = null;
       if (p && !aviso) {
-        letra = reglas ? interpretar(p, w) : reconocerIA(w, zurda);
+        letra = reglas ? interpretar(p, w) : reconocerIA(p, video.videoWidth, video.videoHeight);
       }
       const gesto = votar(letra);
 
@@ -400,9 +405,6 @@
         } else {
           suaveP = null;
           suaveW = null;
-        }
-        if (r.handedness && r.handedness.length > 0) {
-          zurda = r.handedness[0][0].categoryName === "Left";
         }
         dibujar(suaveP);
         if (!grabar(suaveP, suaveW)) procesar(suaveP, suaveW);
