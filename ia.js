@@ -144,7 +144,11 @@ function contarEjemplos() {
   return c;
 }
 
+const TAM_DATOS = 63; // números por ejemplo
+
 function cargarModelo(json) {
   modelo = json && Array.isArray(json.ejemplos) ? json : { ejemplos: [] };
+  // Quita ejemplos de versiones antiguas con otro tamaño
+  modelo.ejemplos = modelo.ejemplos.filter((e) => e.datos && e.datos.length === TAM_DATOS);
   prepararModelo();
 }

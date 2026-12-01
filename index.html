@@ -28,7 +28,7 @@
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE v8</h1>
+  <h1>Traductor de signos LSE v9</h1>
   <h2>Letras disponibles</h2>
   <div id="letras"></div>
 
@@ -131,6 +131,7 @@
     let grabandoHasta = 0;
     let preparandoHasta = 0;
     let fotogramaGrabado = 0;
+    let grabadosAhora = 0;
     let suaveP = null;
     let suaveW = null;
     const historial = [];
@@ -185,8 +186,14 @@
       actualizarFuente();
     }
 
+    // Guarda en el móvil y comprueba que se ha guardado de verdad
     function guardarLocal() {
-      try { localStorage.setItem(GUARDADO, JSON.stringify(modelo)); } catch (e) {}
+      try {
+        localStorage.setItem(GUARDADO, JSON.stringify(modelo));
+        return JSON.parse(localStorage.getItem(GUARDADO)).ejemplos.length === modelo.ejemplos.length;
+      } catch (e) {
+        return false;
+      }
     }
 
     const cajaBotones = document.getElementById("botonesLetras");
@@ -202,14 +209,20 @@
       cajaBotones.appendChild(b);
     }
     document.getElementById("botonGrabar").onclick = () => {
+      if (!detector) {
+        estado.textContent = "Primero pulsa Empezar cámara.";
+        return;
+      }
+      grabadosAhora = 0;
       const ahora = performance.now();
       preparandoHasta = ahora + 2000; // 2 s para colocar la mano
       grabandoHasta = preparandoHasta + 3000; // 3 s grabando
     };
     document.getElementById("botonBorrarLetra").onclick = () => {
       borrarLetra(letraEntreno);
-      guardarLocal();
+      const ok = guardarLocal();
       actualizarFuente();
+      estado.textContent = ok ? "Borrados los ejemplos de " + letraEntreno + "." : "No he podido guardar en el móvil.";
     };
     document.getElementById("botonDescargar").onclick = () => {
       const blob = new Blob([JSON.stringify(modelo)], { type: "application/json" });
@@ -234,6 +247,7 @@
       if (ahora < grabandoHasta) {
         if (p && !comprobarDentro(p) && fotogramaGrabado++ % 3 === 0) {
           anadirEjemplo(letraEntreno, w, zurda);
+          grabadosAhora++;
         }
         estado.textContent = "Grabando " + letraEntreno + "… mueve un poco la mano. " + Math.ceil((grabandoHasta - ahora) / 1000) + " s";
         return true;
@@ -241,9 +255,15 @@
       if (grabandoHasta > 0) {
         grabandoHasta = 0;
         prepararModelo();
-        guardarLocal();
+        const ok = guardarLocal();
         actualizarFuente();
-        estado.textContent = "Grabado. Ya puedes probar la letra " + letraEntreno + ".";
+        if (grabadosAhora === 0) {
+          estado.textContent = "No he visto la mano entera. No se ha guardado nada. Repite.";
+        } else if (!ok) {
+          estado.textContent = "Grabados " + grabadosAhora + " ejemplos pero el móvil no deja guardarlos. Pulsa Descargar modelo para no perderlos.";
+        } else {
+          estado.textContent = "Guardados " + grabadosAhora + " ejemplos de " + letraEntreno + ". Ya puedes probarla.";
+        }
       }
       return false;
     }
