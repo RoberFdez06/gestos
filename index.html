@@ -23,12 +23,13 @@
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE v5</h1>
+  <h1>Traductor de signos LSE v6</h1>
   <h2>Letras disponibles</h2>
   <div id="letras"></div>
 
   <p id="estado">Pulsa «Empezar cámara» y pon la mano delante con los dedos hacia arriba.</p>
   <div id="dedos"></div>
+  <div id="numeros" style="font-size:11px;color:#444444;font-family:monospace;min-height:28px;"></div>
   <div id="resultado">—</div>
   <button id="botonCamara">Empezar cámara</button>
   <button onclick="borrarPalabra()">Borrar palabra</button>
@@ -86,6 +87,7 @@
     const ctx = lienzo.getContext("2d");
     const estado = document.getElementById("estado");
     const dedos = document.getElementById("dedos");
+    const numeros = document.getElementById("numeros");
     const verNumeros = document.getElementById("verNumeros");
 
     const UNIONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
@@ -187,6 +189,7 @@
 
       // Mensaje para el usuario
       dedos.textContent = p ? "Veo: " + describirDedos(w) : "";
+      numeros.textContent = p ? numerosDedos(w) : "";
       if (ahora - ultimaLetra < PAUSA_ENTRE_LETRAS) {
         const faltan = Math.ceil((PAUSA_ENTRE_LETRAS - (ahora - ultimaLetra)) / 1000);
         estado.textContent = "Cambia de signo. Siguiente letra en " + faltan + " s";

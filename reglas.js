@@ -34,12 +34,12 @@ const LETRAS = {
 
 const MARGEN_BORDE = 0.02; // la mano entera debe estar dentro de la imagen
 const RECTA_MIN = 0.7; // la mano debe apuntar hacia arriba como mucho 45 grados torcida
-const ALCANCE_ESTIRADO = 1.7; // punta casi el doble de lejos de la muñeca que el nudillo
-const RECTO_MIN = 0.9; // el dedo va casi en línea recta
-const ALCANCE_DOBLADO = 1.0; // la punta vuelve hasta la altura del nudillo o más cerca
-const SEPARACION_V = 2.1; // puntas del índice y corazón mucho más separadas que sus nudillos
-const PULGAR_FUERA = 0.4; // pulgar hacia el lado en la L y la Y
-const PULGAR_RECOGIDO = 0.2; // pulgar sin salir de la palma en la B y la I
+const ALCANCE_ESTIRADO = 1.5; // punta casi el doble de lejos de la muñeca que el nudillo
+const RECTO_MIN = 0.8; // el dedo va casi en línea recta
+const ALCANCE_DOBLADO = 1.15; // la punta vuelve hasta la altura del nudillo o más cerca
+const SEPARACION_V = 1.8; // puntas del índice y corazón mucho más separadas que sus nudillos
+const PULGAR_FUERA = 0.25; // pulgar hacia el lado en la L y la Y
+const PULGAR_RECOGIDO = 0.15; // pulgar sin salir de la palma en la B y la I
 const PINZA_O = 0.28; // puntas del pulgar y del índice juntas en la O
 
 // ---------- Funciones de ayuda ----------
@@ -145,6 +145,18 @@ function describirDedos(w) {
   return partes.join(" · ");
 }
 
+// Números que miden las reglas. Sirven para ajustar los umbrales a tu mano.
+function numerosDedos(w) {
+  const n = (v) => v.toFixed(2);
+  return "pulgar fuera " + n(pulgarFuera(w)) + " recto " + n(pulgarRecto(w)) +
+    " | índice " + n(alcance(w, 8)) + "/" + n(rectitud(w, 8)) +
+    " | corazón " + n(alcance(w, 12)) + "/" + n(rectitud(w, 12)) +
+    " | anular " + n(alcance(w, 16)) + "/" + n(rectitud(w, 16)) +
+    " | meñique " + n(alcance(w, 20)) + "/" + n(rectitud(w, 20)) +
+    " | V " + n(distancia(w, 8, 12) / distancia(w, 5, 9)) +
+    " | O " + n(distancia(w, 4, 8) / distancia(w, 0, 9));
+}
+
 // ---------- Acciones ----------
 
 let palabra = "";
@@ -216,7 +228,7 @@ function interpretar(p, w) {
   // B: los cuatro dedos estirados, juntos (las puntas 8 y 20 no mucho más
   // separadas que los nudillos 5 y 17) y el pulgar recogido sin salir de la palma.
   if (indice && corazon && anular && menique && fuera < PULGAR_RECOGIDO &&
-      distancia(w, 8, 20) / distancia(w, 5, 17) < 1.5) {
+      distancia(w, 8, 20) / distancia(w, 5, 17) < 1.8) {
     return "B";
   }
 
@@ -236,7 +248,7 @@ function interpretar(p, w) {
   // L: índice estirado, los otros tres doblados y el pulgar hacia el lado.
   // El pulgar 2-4 forma casi un ángulo recto con el índice 5-8.
   if (indice && corazonDob && anularDob && meniqueDob && fuera > PULGAR_FUERA &&
-      angulo(resta(w[4], w[2]), resta(w[8], w[5])) > 45) {
+      angulo(resta(w[4], w[2]), resta(w[8], w[5])) > 30) {
     return "L";
   }
 
@@ -254,7 +266,7 @@ function interpretar(p, w) {
   // Su punta 4 no cruza la palma (fuera mayor que -0.1) ni sale mucho
   // y el pulgar 1-4 va casi recto.
   if (indiceDob && corazonDob && anularDob && meniqueDob &&
-      fuera > -0.1 && fuera < 0.55 && pulgarRecto(w) > 0.85) {
+      fuera > -0.25 && fuera < 0.6 && pulgarRecto(w) > 0.75) {
     return "A";
   }
 
