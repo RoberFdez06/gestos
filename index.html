@@ -28,7 +28,7 @@
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE v9</h1>
+  <h1>Traductor de signos LSE v10</h1>
   <h2>Letras disponibles</h2>
   <div id="letras"></div>
 
@@ -42,6 +42,9 @@
   <button onclick="leerPalabra()">Decir palabra</button>
   <label style="display:block; margin-top:10px;">
     <input type="checkbox" id="verNumeros"> Mostrar el número de cada punto
+  </label>
+  <label style="display:block; margin-top:6px;">
+    <input type="checkbox" id="usarReglas"> Usar las reglas de reglas.js en vez de la IA
   </label>
   <details id="entrenar">
     <summary>Entrenar la IA con tu mano</summary>
@@ -92,7 +95,8 @@
         const div = document.createElement("div");
         div.className = "letra";
         div.id = "letra-" + letra;
-        div.innerHTML = "<b>" + letra + "</b><span>" + (LETRAS[letra] && !hayModelo() ? LETRAS[letra] : "") + "</span>";
+        const reglas = document.getElementById("usarReglas").checked;
+        div.innerHTML = "<b>" + letra + "</b><span>" + (reglas && LETRAS[letra] ? LETRAS[letra] : "") + "</span>";
         cajaLetras.appendChild(div);
       }
     }
@@ -123,6 +127,8 @@
 
     const fuente = document.getElementById("fuente");
     const cuentaEjemplos = document.getElementById("cuentaEjemplos");
+    const usarReglas = document.getElementById("usarReglas");
+    usarReglas.onchange = () => actualizarFuente();
     const GUARDADO = "modeloSignosLSE";
 
     let detector = null;
@@ -162,13 +168,15 @@
     function actualizarFuente() {
       const c = contarEjemplos();
       const total = modelo.ejemplos.length;
-      fuente.textContent = hayModelo()
-        ? "Reconoce con: IA entrenada (" + total + " ejemplos)"
-        : "Reconoce con: reglas (la IA aún no está entrenada)";
+      fuente.textContent = usarReglas.checked
+        ? "Reconoce con: reglas de reglas.js"
+        : hayModelo()
+          ? "Reconoce con: IA entrenada con tu mano (" + total + " ejemplos)"
+          : "La IA no tiene letras. Abre Entrenar la IA y graba tus letras.";
       const entrenadas = ALFABETO.filter((l) => c[l]);
       cuentaEjemplos.textContent = "Ejemplos: " +
         [...entrenadas, NADA].map((l) => l + " " + (c[l] || 0)).join(" · ");
-      pintarLetras(hayModelo() ? entrenadas : Object.keys(LETRAS));
+      pintarLetras(usarReglas.checked ? Object.keys(LETRAS) : entrenadas);
     }
 
     async function cargarModeloInicial() {
@@ -332,10 +340,11 @@
       // Con IA entrenada usa la IA. Si no, las reglas de reglas.js
       // La IA acepta la mano en cualquier dirección (la M y la N apuntan abajo).
       // Las reglas necesitan la mano recta hacia arriba.
-      const aviso = p ? (hayModelo() ? comprobarDentro(p) : comprobarPostura(p)) : null;
+      const reglas = usarReglas.checked;
+      const aviso = p ? (reglas ? comprobarPostura(p) : comprobarDentro(p)) : null;
       let letra = null;
       if (p && !aviso) {
-        letra = hayModelo() ? reconocerIA(w, zurda) : interpretar(p, w);
+        letra = reglas ? interpretar(p, w) : reconocerIA(w, zurda);
       }
       const gesto = votar(letra);
 
