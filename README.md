@@ -6,6 +6,22 @@ Proyecto UD3 de Desarrollo de Interfaces, 2.º DAM.
 
 Web publicada: https://roberfdez06.github.io/gestos/
 
+## Qué hay en este repositorio
+
+- La raíz es la web de signos. GitHub Pages la publica en la dirección de arriba.
+- `traductor-signos/` es la app Expo en React Native con cuatro pantallas: Voz, Movimiento, Cámara y Signos. La pantalla Signos abre la web.
+
+## Cómo arrancar la app
+
+```
+git clone https://github.com/RoberFdez06/gestos.git
+cd gestos/traductor-signos
+npm install
+npx expo start
+```
+
+Escanea el QR con Expo Go. Si el wifi no deja conectar el móvil, usa `npx expo start --tunnel`.
+
 ## Cómo funciona
 
 1. MediaPipe detecta los 21 puntos de la mano en cada imagen de la cámara.
