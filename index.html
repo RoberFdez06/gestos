@@ -20,13 +20,19 @@
     #resultado { font-size: 28px; font-weight: bold; margin: 10px 0 4px 0; min-height: 36px; }
     #estado { font-size: 16px; font-weight: bold; margin: 6px 0 2px 0; }
     #dedos { font-size: 13px; color: #444444; min-height: 18px; }
+    #entrenar { border: 2px solid #c7d2fe; border-radius: 8px; padding: 8px; margin-top: 10px; }
+    #entrenar summary { font-weight: bold; font-size: 16px; }
+    #botonesLetras button { min-width: 44px; padding: 8px; margin: 4px 4px 0 0; }
+    #botonesLetras button.elegida { background: #0b5394; color: #ffffff; }
+    #fuente { font-size: 13px; font-weight: bold; margin: 4px 0; }
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE v6</h1>
+  <h1>Traductor de signos LSE v7</h1>
   <h2>Letras disponibles</h2>
   <div id="letras"></div>
 
+  <div id="fuente"></div>
   <p id="estado">Pulsa «Empezar cámara» y pon la mano delante con los dedos hacia arriba.</p>
   <div id="dedos"></div>
   <div id="numeros" style="font-size:11px;color:#444444;font-family:monospace;min-height:28px;"></div>
@@ -37,6 +43,16 @@
   <label style="display:block; margin-top:10px;">
     <input type="checkbox" id="verNumeros"> Mostrar el número de cada punto
   </label>
+  <details id="entrenar">
+    <summary>Entrenar la IA con tu mano</summary>
+    <p style="font-size:13px;margin:6px 0;">1. Empieza la cámara. 2. Elige una letra. 3. Pulsa Grabar y haz la letra 3 segundos moviéndola un poco. Graba cada letra 2 o 3 veces. Graba también «Nada» con posturas que no son letras. 4. Pulsa Descargar modelo y mándamelo.</p>
+    <div id="botonesLetras"></div>
+    <button id="botonGrabar">Grabar 3 s</button>
+    <button id="botonBorrarLetra">Borrar esta letra</button>
+    <button id="botonDescargar">Descargar modelo</button>
+    <button id="botonModeloWeb">Usar el modelo de la web</button>
+    <div id="cuentaEjemplos" style="font-size:13px;margin-top:6px;"></div>
+  </details>
   <div id="escenario">
     <video id="video" autoplay playsinline muted></video>
     <canvas id="lienzo"></canvas>
@@ -44,6 +60,8 @@
 
   <!-- Las reglas de los gestos están en reglas.js -->
   <script src="reglas.js"></script>
+  <!-- La IA entrenable está en ia.js -->
+  <script src="ia.js"></script>
 
   <script>
     // Funciones que usa reglas.js
@@ -93,7 +111,16 @@
     const UNIONES = [[0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],[5,9],[9,10],[10,11],[11,12],
                      [9,13],[13,14],[14,15],[15,16],[13,17],[17,18],[18,19],[19,20],[0,17]];
 
+    const fuente = document.getElementById("fuente");
+    const cuentaEjemplos = document.getElementById("cuentaEjemplos");
+    const GUARDADO = "modeloSignosLSE";
+
     let detector = null;
+    let zurda = false;
+    let letraEntreno = "A";
+    let grabandoHasta = 0;
+    let preparandoHasta = 0;
+    let fotogramaGrabado = 0;
     let suaveP = null;
     let suaveW = null;
     const historial = [];
@@ -118,6 +145,98 @@
         return await HandLandmarker.createFromOptions(vision, opciones("CPU"));
       }
     }
+
+    // ---------- Modelo de la IA ----------
+
+    function actualizarFuente() {
+      const c = contarEjemplos();
+      const total = modelo.ejemplos.length;
+      fuente.textContent = hayModelo()
+        ? "Reconoce con: IA entrenada (" + total + " ejemplos)"
+        : "Reconoce con: reglas (la IA aún no está entrenada)";
+      cuentaEjemplos.textContent = "Ejemplos: " +
+        [...Object.keys(LETRAS), NADA].map((l) => l + " " + (c[l] || 0)).join(" · ");
+    }
+
+    async function cargarModeloInicial() {
+      try {
+        const local = localStorage.getItem(GUARDADO);
+        if (local) {
+          cargarModelo(JSON.parse(local));
+        } else {
+          const r = await fetch("modelo.json?v=" + Date.now(), { cache: "no-store" });
+          if (r.ok) cargarModelo(await r.json());
+        }
+      } catch (e) {
+        cargarModelo(null);
+      }
+      actualizarFuente();
+    }
+
+    function guardarLocal() {
+      try { localStorage.setItem(GUARDADO, JSON.stringify(modelo)); } catch (e) {}
+    }
+
+    const cajaBotones = document.getElementById("botonesLetras");
+    for (const l of [...Object.keys(LETRAS), NADA]) {
+      const b = document.createElement("button");
+      b.textContent = l === NADA ? "Nada" : l;
+      b.onclick = () => {
+        letraEntreno = l;
+        for (const x of cajaBotones.children) x.classList.remove("elegida");
+        b.classList.add("elegida");
+      };
+      if (l === "A") b.classList.add("elegida");
+      cajaBotones.appendChild(b);
+    }
+    document.getElementById("botonGrabar").onclick = () => {
+      const ahora = performance.now();
+      preparandoHasta = ahora + 2000; // 2 s para colocar la mano
+      grabandoHasta = preparandoHasta + 3000; // 3 s grabando
+    };
+    document.getElementById("botonBorrarLetra").onclick = () => {
+      borrarLetra(letraEntreno);
+      guardarLocal();
+      actualizarFuente();
+    };
+    document.getElementById("botonDescargar").onclick = () => {
+      const blob = new Blob([JSON.stringify(modelo)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "modelo.json";
+      a.click();
+    };
+    document.getElementById("botonModeloWeb").onclick = async () => {
+      try { localStorage.removeItem(GUARDADO); } catch (e) {}
+      cargarModelo(null);
+      await cargarModeloInicial();
+    };
+
+    // Graba un ejemplo de cada 3 fotogramas mientras dura la grabación
+    function grabar(p, w) {
+      const ahora = performance.now();
+      if (ahora < preparandoHasta) {
+        estado.textContent = "Prepara la letra " + letraEntreno + "… " + Math.ceil((preparandoHasta - ahora) / 1000);
+        return true;
+      }
+      if (ahora < grabandoHasta) {
+        if (p && !comprobarPostura(p) && fotogramaGrabado++ % 3 === 0) {
+          anadirEjemplo(letraEntreno, w, zurda);
+        }
+        estado.textContent = "Grabando " + letraEntreno + "… mueve un poco la mano. " + Math.ceil((grabandoHasta - ahora) / 1000) + " s";
+        return true;
+      }
+      if (grabandoHasta > 0) {
+        grabandoHasta = 0;
+        prepararModelo();
+        guardarLocal();
+        actualizarFuente();
+        estado.textContent = "Grabado. Ya puedes probar la letra " + letraEntreno + ".";
+      }
+      return false;
+    }
+
+    cargarModeloInicial();
 
     // Mezcla los puntos nuevos con los anteriores para que no tiemblen
     function suavizar(anterior, nuevo) {
@@ -179,7 +298,12 @@
 
     function procesar(p, w) {
       const ahora = performance.now();
-      const gesto = votar(p ? interpretar(p, w) : null);
+      // Con IA entrenada usa la IA. Si no, las reglas de reglas.js
+      let letra = null;
+      if (p && !comprobarPostura(p)) {
+        letra = hayModelo() ? reconocerIA(w, zurda) : interpretar(p, w);
+      }
+      const gesto = votar(letra);
 
       if (gesto !== gestoActual) {
         gestoActual = gesto;
@@ -233,8 +357,11 @@
           suaveP = null;
           suaveW = null;
         }
+        if (r.handedness && r.handedness.length > 0) {
+          zurda = r.handedness[0][0].categoryName === "Left";
+        }
         dibujar(suaveP);
-        procesar(suaveP, suaveW);
+        if (!grabar(suaveP, suaveW)) procesar(suaveP, suaveW);
       }
       requestAnimationFrame(bucle);
     }
