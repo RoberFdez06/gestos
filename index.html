@@ -28,7 +28,7 @@
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE v7</h1>
+  <h1>Traductor de signos LSE v8</h1>
   <h2>Letras disponibles</h2>
   <div id="letras"></div>
 
@@ -45,7 +45,7 @@
   </label>
   <details id="entrenar">
     <summary>Entrenar la IA con tu mano</summary>
-    <p style="font-size:13px;margin:6px 0;">1. Empieza la cámara. 2. Elige una letra. 3. Pulsa Grabar y haz la letra 3 segundos moviéndola un poco. Graba cada letra 2 o 3 veces. Graba también «Nada» con posturas que no son letras. 4. Pulsa Descargar modelo y mándamelo.</p>
+    <p style="font-size:13px;margin:6px 0;">1. Empieza la cámara. 2. Elige una letra. 3. Pulsa Grabar, pon la mano en 2 s y haz la letra 3 segundos moviéndola un poco. Graba cada letra 2 o 3 veces. Si la letra lleva movimiento, haz solo la forma quieta. 4. Graba también «Nada» con mano abierta, puño y posturas raras. 5. Pulsa Descargar modelo y mándamelo.</p>
     <div id="botonesLetras"></div>
     <button id="botonGrabar">Grabar 3 s</button>
     <button id="botonBorrarLetra">Borrar esta letra</button>
@@ -77,14 +77,24 @@
       window.speechSynthesis.speak(voz);
     }
 
-    // Tarjetas con las letras disponibles, sacadas de LETRAS en reglas.js
-    const cajaLetras = document.getElementById("letras");
-    for (const letra in LETRAS) {
-      const div = document.createElement("div");
-      div.className = "letra";
-      div.id = "letra-" + letra;
-      div.innerHTML = "<b>" + letra + "</b><span>" + LETRAS[letra] + "</span>";
-      cajaLetras.appendChild(div);
+    // Todas las letras que se pueden entrenar. Las que llevan movimiento
+    // se entrenan con la forma quieta de la mano.
+    const ALFABETO = "ABCDEFGHIJKLMNÑOPQRSTUVWXYZ".split("");
+
+    // Tarjetas con las letras disponibles. Con IA: las entrenadas. Sin IA: las de reglas.js
+    function pintarLetras(lista) {
+      const cajaLetras = document.getElementById("letras");
+      cajaLetras.innerHTML = "";
+      if (lista.length === 0) {
+        cajaLetras.innerHTML = "<span style='font-size:13px'>Aún no hay letras. Entrena la IA abajo.</span>";
+      }
+      for (const letra of lista) {
+        const div = document.createElement("div");
+        div.className = "letra";
+        div.id = "letra-" + letra;
+        div.innerHTML = "<b>" + letra + "</b><span>" + (LETRAS[letra] && !hayModelo() ? LETRAS[letra] : "") + "</span>";
+        cajaLetras.appendChild(div);
+      }
     }
   </script>
 
@@ -154,8 +164,10 @@
       fuente.textContent = hayModelo()
         ? "Reconoce con: IA entrenada (" + total + " ejemplos)"
         : "Reconoce con: reglas (la IA aún no está entrenada)";
+      const entrenadas = ALFABETO.filter((l) => c[l]);
       cuentaEjemplos.textContent = "Ejemplos: " +
-        [...Object.keys(LETRAS), NADA].map((l) => l + " " + (c[l] || 0)).join(" · ");
+        [...entrenadas, NADA].map((l) => l + " " + (c[l] || 0)).join(" · ");
+      pintarLetras(hayModelo() ? entrenadas : Object.keys(LETRAS));
     }
 
     async function cargarModeloInicial() {
@@ -178,7 +190,7 @@
     }
 
     const cajaBotones = document.getElementById("botonesLetras");
-    for (const l of [...Object.keys(LETRAS), NADA]) {
+    for (const l of [...ALFABETO, NADA]) {
       const b = document.createElement("button");
       b.textContent = l === NADA ? "Nada" : l;
       b.onclick = () => {
@@ -220,7 +232,7 @@
         return true;
       }
       if (ahora < grabandoHasta) {
-        if (p && !comprobarPostura(p) && fotogramaGrabado++ % 3 === 0) {
+        if (p && !comprobarDentro(p) && fotogramaGrabado++ % 3 === 0) {
           anadirEjemplo(letraEntreno, w, zurda);
         }
         estado.textContent = "Grabando " + letraEntreno + "… mueve un poco la mano. " + Math.ceil((grabandoHasta - ahora) / 1000) + " s";
@@ -259,10 +271,9 @@
     }
 
     function marcarTarjeta(letra, clase) {
-      for (const l in LETRAS) {
-        const t = document.getElementById("letra-" + l);
+      for (const t of document.querySelectorAll(".letra")) {
         t.classList.remove("activa", "hecha");
-        if (l === letra) t.classList.add(clase);
+        if (t.id === "letra-" + letra) t.classList.add(clase);
       }
     }
 
@@ -299,8 +310,11 @@
     function procesar(p, w) {
       const ahora = performance.now();
       // Con IA entrenada usa la IA. Si no, las reglas de reglas.js
+      // La IA acepta la mano en cualquier dirección (la M y la N apuntan abajo).
+      // Las reglas necesitan la mano recta hacia arriba.
+      const aviso = p ? (hayModelo() ? comprobarDentro(p) : comprobarPostura(p)) : null;
       let letra = null;
-      if (p && !comprobarPostura(p)) {
+      if (p && !aviso) {
         letra = hayModelo() ? reconocerIA(w, zurda) : interpretar(p, w);
       }
       const gesto = votar(letra);
@@ -320,8 +334,8 @@
       } else if (!p) {
         estado.textContent = "No veo la mano. Ponla delante con buena luz.";
         marcarTarjeta(null);
-      } else if (comprobarPostura(p)) {
-        estado.textContent = comprobarPostura(p);
+      } else if (aviso) {
+        estado.textContent = aviso;
         marcarTarjeta(null);
       } else if (gesto && !ejecutado) {
         const pct = Math.min(100, Math.round(((ahora - desde) / TIEMPO_MANTENER) * 100));
@@ -339,7 +353,8 @@
         ejecutado = true;
         ultimaLetra = ahora;
         marcarTarjeta(gesto, "hecha");
-        ACCIONES[gesto]();
+        if (ACCIONES[gesto]) ACCIONES[gesto]();
+        else anadirLetra(gesto);
       }
     }
 

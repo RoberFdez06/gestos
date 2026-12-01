@@ -31,7 +31,7 @@ function v3cruz(a, b) {
 
 // ---------- Mano a posición estándar ----------
 
-// Devuelve 60 números: los puntos 1 a 20 vistos desde la muñeca 0, con
+// Devuelve 63 números: los puntos 1 a 20 vistos desde la muñeca 0, con
 // el eje y hacia el nudillo del corazón 9 y el eje x hacia el índice 5.
 // Todo dividido por el tamaño de la palma (0 a 9).
 // zurda = true da la vuelta al eje z para que las dos manos se vean igual.
@@ -48,6 +48,9 @@ function normalizar(w, zurda) {
     const d = v3resta(w[i], o);
     datos.push(v3punto(d, ex) / tam, v3punto(d, ey) / tam, v3punto(d, ez) / tam);
   }
+  // Hacia dónde apunta la mano en la cámara (arriba, abajo, de lado).
+  // Sin esto la N, que apunta abajo, se confundiría con la U, que apunta arriba.
+  datos.push(ey.x * 1.5, ey.y * 1.5, ey.z * 1.5);
   return datos;
 }
 

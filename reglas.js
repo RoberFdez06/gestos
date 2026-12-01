@@ -111,6 +111,17 @@ function pulgarRecto(w) {
   return distancia(w, 1, 4) / tramos;
 }
 
+// Devuelve un aviso si falta parte de la mano en la imagen, o null si está entera.
+function comprobarDentro(p) {
+  for (const punto of p) {
+    if (punto.x < MARGEN_BORDE || punto.x > 1 - MARGEN_BORDE ||
+        punto.y < MARGEN_BORDE || punto.y > 1 - MARGEN_BORDE) {
+      return "Mete la mano entera en la imagen.";
+    }
+  }
+  return null;
+}
+
 // Devuelve un aviso si la mano no está bien puesta, o null si está bien.
 // Usa los puntos de la imagen p.
 function comprobarPostura(p) {
