@@ -1,6 +1,7 @@
 // reglas.js · Traductor de signos LSE
 //
-// Letras disponibles: A, B, I, L, O, V, W, Y
+// Letras con reglas: A, B, I, L, U, W (formas LSE quietas, sin movimiento).
+// El resto de letras las reconoce la IA de ia.js.
 //
 // Puntos de la mano (MediaPipe, 21 puntos):
 //   0 muñeca
@@ -22,12 +23,10 @@
 const LETRAS = {
   A: "Puño y pulgar estirado pegado al lado del índice",
   B: "Cuatro dedos estirados y juntos. Pulgar doblado sobre la palma",
-  I: "Solo el meñique estirado. Pulgar recogido",
-  L: "Índice estirado hacia arriba y pulgar hacia el lado",
-  O: "Dedos curvados y punta del índice tocando la del pulgar",
-  V: "Índice y corazón estirados y separados",
-  W: "Índice, corazón y anular estirados",
-  Y: "Meñique estirado y pulgar hacia el lado",
+  I: "Puño con el meñique estirado",
+  L: "Puño con índice y pulgar estirados formando una L",
+  U: "Puño con índice y corazón estirados y juntos",
+  W: "Puño con índice, corazón y anular estirados",
 };
 
 // ---------- Umbrales ----------
@@ -37,10 +36,9 @@ const RECTA_MIN = 0.7; // la mano debe apuntar hacia arriba como mucho 45 grados
 const ALCANCE_ESTIRADO = 1.5; // punta casi el doble de lejos de la muñeca que el nudillo
 const RECTO_MIN = 0.8; // el dedo va casi en línea recta
 const ALCANCE_DOBLADO = 1.15; // la punta vuelve hasta la altura del nudillo o más cerca
-const SEPARACION_V = 1.8; // puntas del índice y corazón mucho más separadas que sus nudillos
+const JUNTOS_U = 1.6; // puntas del índice y corazón casi tan juntas como sus nudillos
 const PULGAR_FUERA = 0.25; // pulgar hacia el lado en la L y la Y
 const PULGAR_RECOGIDO = 0.15; // pulgar sin salir de la palma en la B y la I
-const PINZA_O = 0.28; // puntas del pulgar y del índice juntas en la O
 
 // ---------- Funciones de ayuda ----------
 
@@ -196,10 +194,8 @@ const ACCIONES = {
   B: () => anadirLetra("B"),
   I: () => anadirLetra("I"),
   L: () => anadirLetra("L"),
-  O: () => anadirLetra("O"),
-  V: () => anadirLetra("V"),
+  U: () => anadirLetra("U"),
   W: () => anadirLetra("W"),
-  Y: () => anadirLetra("Y"),
 };
 
 // ---------- Reglas ----------
@@ -228,14 +224,6 @@ function interpretar(p, w) {
 
   const fuera = pulgarFuera(w);
 
-  // O: punta del pulgar 4 tocando la punta del índice 8. El índice está
-  // curvado pero no metido en el puño y los otros tres dedos no están estirados.
-  if (distancia(w, 4, 8) / palma < PINZA_O &&
-      !indice && !indiceDob &&
-      !corazon && !anular && !menique) {
-    return "O";
-  }
-
   // B: los cuatro dedos estirados, juntos (las puntas 8 y 20 no mucho más
   // separadas que los nudillos 5 y 17) y el pulgar recogido sin salir de la palma.
   if (indice && corazon && anular && menique && fuera < PULGAR_RECOGIDO &&
@@ -248,12 +236,11 @@ function interpretar(p, w) {
     return "W";
   }
 
-  // V: índice y corazón estirados y abiertos en V. Las puntas 8 y 12 están
-  // más del doble de separadas que sus nudillos 5 y 9. Si van juntos no es V.
-  // Anular y meñique doblados.
+  // U: índice y corazón estirados y juntos. Las puntas 8 y 12 están casi
+  // tan juntas como sus nudillos 5 y 9. Anular y meñique doblados.
   if (indice && corazon && anularDob && meniqueDob &&
-      distancia(w, 8, 12) / distancia(w, 5, 9) > SEPARACION_V) {
-    return "V";
+      distancia(w, 8, 12) / distancia(w, 5, 9) < JUNTOS_U) {
+    return "U";
   }
 
   // L: índice estirado, los otros tres doblados y el pulgar hacia el lado.
@@ -263,13 +250,8 @@ function interpretar(p, w) {
     return "L";
   }
 
-  // Y: meñique estirado, índice, corazón y anular doblados y pulgar fuera.
-  if (menique && indiceDob && corazonDob && anularDob && fuera > PULGAR_FUERA) {
-    return "Y";
-  }
-
-  // I: meñique estirado, los otros tres doblados y el pulgar recogido.
-  if (menique && indiceDob && corazonDob && anularDob && fuera < PULGAR_RECOGIDO) {
+  // I: meñique estirado y los otros tres doblados.
+  if (menique && indiceDob && corazonDob && anularDob) {
     return "I";
   }
 
