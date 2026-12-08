@@ -197,7 +197,7 @@
       <p class="antetitulo">Alfabeto LSE</p>
       <h1 id="tituloInicio">Traductor<br><span>de signos</span></h1>
       <p>Haz las letras del alfabeto con la mano delante de la cámara. Mantén cada letra 2 segundos. La mano abierta pone un espacio.</p>
-      <!-- v22 -->
+      <!-- v23 -->
       <button id="botonCamara">Empezar cámara</button>
       <div id="avisoInicio" role="status" aria-live="polite"></div>
     </div>
@@ -280,9 +280,9 @@
   </section>
 
   <!-- Las reglas de los gestos están en reglas.js -->
-  <script src="reglas.js?v=22"></script>
+  <script src="reglas.js?v=23"></script>
   <!-- La IA entrenable está en ia.js -->
-  <script src="ia.js?v=22"></script>
+  <script src="ia.js?v=23"></script>
 
   <script>
     // Funciones que usa reglas.js
@@ -378,10 +378,10 @@
     const SUAVIZADO = 0.5; // mezcla cada fotograma con el anterior para quitar temblor
     const VENTANA_MOV = 900; // ms que se miran para ver si hay movimiento
     const MOV_MENIQUE = 0.55; // cuánto se mueve el meñique, en tamaños de palma
-    const MOV_GIRO = 35; // grados que debe girar la mano
-    const MOV_MANO = 0.8; // cuánto se desplaza la muñeca, en tamaños de palma
+    const MOV_GIRO = 50; // grados que debe girar la mano
+    const MOV_MANO = 1.2; // cuánto se desplaza la muñeca, en tamaños de palma
     const VENTANA_Z = 1800; // ms que se miran para ver si se dibuja una Z
-    const TRAMO_Z = 0.6; // largo mínimo de cada raya de la Z, en tamaños de palma
+    const TRAMO_Z = 0.9; // largo mínimo de cada raya de la Z, en tamaños de palma
     const MANTENER_J = 2500; // ms que sigue valiendo la J tras el movimiento
     const VENTANA = 12; // fotogramas que se miran para votar
     const VOTOS_MIN = 9; // de esos, cuántos deben dar la misma letra
@@ -607,6 +607,11 @@
       R: { dedo: "RR", mano: "RR" },
     };
     let movHasta = 0;
+    let formaBase = null;
+    let quietaDesde = null;
+    let quietaHasta = 0;
+    const FORMA_QUIETA = 600; // ms quieta con la forma base antes de aceptar movimiento
+    const MISMA_FORMA = { J: "I", Y: "I", Z: "I", V: "U", "Ñ": "N", LL: "L", RR: "R" };
     let movBase = null;
     let movLetra = null;
     const camino = [];
@@ -634,7 +639,7 @@
       }
       let minY = 1e9, maxY = -1e9;
       for (const f of camino) { minY = Math.min(minY, f.y); maxY = Math.max(maxY, f.y); }
-      return tramos >= 2 && maxY - minY > TRAMO_Z * 0.5;
+      return tramos >= 2 && maxY - minY > TRAMO_Z * 0.7;
     }
     // Mira dos cosas en los últimos fotogramas:
     // dedo: el meñique se mueve respecto a la palma y la mano no gira
@@ -789,20 +794,36 @@
           const tipo = tipoMovimiento(p, ahora, video.videoWidth, video.videoHeight);
           // I, Y, J y Z tienen la misma forma de mano. Manda el movimiento:
           // quieta es I, meñique es Y, muñeca es J y dibujar es Z
-          if (letra === "Y" || letra === "J" || letra === "Z") letra = "I";
-          // U y V tienen la misma forma. Quieta es U y con movimiento es V
-          if (letra === "V") letra = "U";
+          // Letras con la misma forma de mano. La IA solo dice la forma
+          // y el movimiento decide: quieta es la letra base, con movimiento la otra
+          letra = MISMA_FORMA[letra] || letra;
           // Mano abierta con los cinco dedos separados es un espacio
           if (manoAbierta(w)) letra = ESPACIO;
-          if (CON_MOVIMIENTO[letra] && tipo) {
+          // El movimiento solo cuenta si antes la mano ha estado quieta un rato
+          // con la forma base. Así meter la mano en la imagen o un temblor no cuenta
+          if (letra !== formaBase) {
+            formaBase = letra;
+            quietaDesde = null;
+            trazo.length = 0;
+            camino.length = 0;
+          }
+          if (!tipo) {
+            if (quietaDesde === null) quietaDesde = ahora;
+            quietaHasta = ahora;
+          }
+          const estuvoQuieta = quietaDesde !== null && quietaHasta - quietaDesde >= FORMA_QUIETA;
+          if (CON_MOVIMIENTO[letra] && tipo && estuvoQuieta) {
             movHasta = ahora + MANTENER_J;
             movBase = letra;
             movLetra = CON_MOVIMIENTO[letra][tipo] || CON_MOVIMIENTO[letra].mano;
           }
+          // Si se mueve sin haber estado quieta antes, se empieza a contar de nuevo
+          if (tipo && !estuvoQuieta) quietaDesde = null;
           if (letra === movBase && ahora < movHasta) letra = movLetra;
         }
       } else {
         trazo.length = 0;
+        formaBase = null;
       }
       const gesto = votar(letra);
 
