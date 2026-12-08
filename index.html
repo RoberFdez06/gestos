@@ -730,6 +730,36 @@
       }
     }
 
+    function dibujar(p) {
+      ctx.clearRect(0, 0, lienzo.width, lienzo.height);
+      if (!p) return;
+      const w = lienzo.width, h = lienzo.height;
+      ctx.strokeStyle = "#00e676";
+      ctx.lineWidth = 3;
+      for (const [a, b] of UNIONES) {
+        ctx.beginPath();
+        ctx.moveTo(p[a].x * w, p[a].y * h);
+        ctx.lineTo(p[b].x * w, p[b].y * h);
+        ctx.stroke();
+      }
+      p.forEach((pt, i) => {
+        ctx.fillStyle = "#ff1744";
+        ctx.beginPath();
+        ctx.arc(pt.x * w, pt.y * h, 5, 0, 2 * Math.PI);
+        ctx.fill();
+        if (verNumeros.checked) {
+          // el escenario está en espejo: se da la vuelta al texto para que se lea
+          ctx.save();
+          ctx.translate(pt.x * w + 8, pt.y * h - 8);
+          ctx.scale(-1, 1);
+          ctx.fillStyle = "#ffffff";
+          ctx.font = "bold 16px Arial";
+          ctx.fillText(String(i), 0, 0);
+          ctx.restore();
+        }
+      });
+    }
+
     const ESPACIO = "espacio";
     // Los cinco dedos estirados y separados. En la B los dedos van juntos
     // y el pulgar recogido, así que no se confunden
