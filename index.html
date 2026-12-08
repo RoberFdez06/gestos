@@ -2,83 +2,347 @@
 <html lang="es">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0b12">
   <title>Traductor de signos LSE</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Anton&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    body { font-family: Arial, sans-serif; margin: 0; padding: 12px; background: #ffffff; color: #000000; }
-    h1 { font-size: 20px; margin: 0 0 6px 0; }
-    h2 { font-size: 15px; margin: 8px 0 6px 0; }
-    #letras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
-    .letra { border: 2px solid #c7d2fe; border-radius: 8px; padding: 6px; background: #eef2ff; }
-    .letra b { font-size: 24px; display: block; }
-    .letra span { font-size: 11px; line-height: 1.2; display: block; }
-    .letra.activa { border-color: #0b5394; background: #cfe0ff; }
-    .letra.hecha { border-color: #14532d; background: #d9f2e0; }
-    #escenario { position: relative; width: 100%; max-width: 480px; aspect-ratio: 3 / 4; background: #000000; transform: scaleX(-1); margin-top: 10px; }
-    #video, #lienzo { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
-    button { font-size: 16px; padding: 10px 14px; margin: 8px 8px 0 0; }
-    #resultado { font-size: 28px; font-weight: bold; margin: 10px 0 4px 0; min-height: 36px; }
-    #estado { font-size: 16px; font-weight: bold; margin: 6px 0 2px 0; }
-    #dedos { font-size: 13px; color: #444444; min-height: 18px; }
-    #entrenar { border: 2px solid #c7d2fe; border-radius: 8px; padding: 8px; margin-top: 10px; }
-    #entrenar summary { font-weight: bold; font-size: 16px; }
-    #botonesLetras button { min-width: 44px; padding: 8px; margin: 4px 4px 0 0; }
-    #botonesLetras button.elegida { background: #0b5394; color: #ffffff; }
-    #fuente { font-size: 13px; font-weight: bold; margin: 4px 0; }
+    /* Diseño: cámara a pantalla completa con tarjetas de cristal encima.
+       Accesible: texto con mucho contraste, botones grandes, avisos con color,
+       vibración y voz, y sin animaciones si el móvil las tiene quitadas */
+    :root {
+      --naranja: #fb923c; --rosa: #ec4899;
+      --degradado: linear-gradient(135deg, var(--naranja), var(--rosa));
+      --cristal: rgba(17, 17, 27, 0.55); --borde: rgba(255, 255, 255, 0.18);
+      --texto: #ffffff; --suave: rgba(255, 255, 255, 0.78); --bien: #4ade80;
+      --escala: 1;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; height: 100%; }
+    body { font-family: "Poppins", Arial, sans-serif; background: #0b0b12; color: var(--texto);
+           font-size: calc(16px * var(--escala)); overflow: hidden; }
+    .cristal { background: var(--cristal); border: 1px solid var(--borde); border-radius: 24px;
+               backdrop-filter: blur(18px) saturate(140%); -webkit-backdrop-filter: blur(18px) saturate(140%);
+               box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35); }
+
+    /* Cámara de fondo */
+    #escenario { position: fixed; inset: 0; transform: scaleX(-1); background: radial-gradient(circle at 30% 20%, #3b1d4a, #0b0b12 70%); }
+    #video, #lienzo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+    #escenario::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(to bottom, rgba(0,0,0,0.45), transparent 22%, transparent 55%, rgba(0,0,0,0.6)); }
+
+    /* Barra de arriba con la palabra */
+    #arriba { position: fixed; top: max(12px, env(safe-area-inset-top)); left: 12px; right: 12px;
+              display: flex; gap: 10px; align-items: center; z-index: 2; }
+    #palabraCaja { flex: 1; padding: 10px 18px; min-height: 60px; display: flex; align-items: center; }
+    #palabraTexto { font-size: calc(28px * var(--escala)); font-weight: 700; letter-spacing: 3px; word-break: break-all; }
+    #palabraCaja .cursor { display: inline-block; width: 3px; height: 1em; background: var(--degradado);
+                            margin-left: 4px; vertical-align: -0.12em; animation: parpadeo 1s steps(2) infinite; }
+    .redondo { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center;
+               font-size: 24px; color: var(--texto); cursor: pointer; padding: 0; }
+
+    /* Parte de abajo */
+    #abajo { position: fixed; left: 12px; right: 12px; bottom: max(14px, env(safe-area-inset-bottom));
+             z-index: 2; max-width: 520px; margin: 0 auto; }
+    #tarjeta { display: flex; align-items: center; gap: 16px; padding: 16px; }
+    #anillo { position: relative; width: calc(112px * var(--escala)); height: calc(112px * var(--escala)); flex: none; }
+    #anillo svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+    #anillo circle { fill: none; stroke-width: 9; }
+    #pista { stroke: rgba(255, 255, 255, 0.15); }
+    #progreso { stroke: url(#grad); stroke-linecap: round; stroke-dasharray: 289; stroke-dashoffset: 289;
+                transition: stroke-dashoffset 0.12s linear; }
+    #anillo.hecha #progreso { stroke: var(--bien); }
+    #letraGrande { position: absolute; inset: 0; display: grid; place-items: center; font-weight: 800;
+                   font-size: calc(48px * var(--escala)); }
+    #anillo.hecha #letraGrande { color: var(--bien); }
+    #infoActual { flex: 1; min-width: 0; }
+    #estado { margin: 0; font-weight: 600; font-size: 1.05em; }
+    #como { margin: 6px 0 0; color: var(--suave); font-size: 0.9em; }
+
+    #botones { display: flex; justify-content: space-around; margin-top: 12px; }
+    #botones .boton { display: flex; flex-direction: column; align-items: center; gap: 4px;
+                      background: none; border: none; color: var(--texto); font: inherit; font-size: 0.75em; cursor: pointer; }
+    #botones .boton .icono { width: 60px; height: 60px; border-radius: 50%; display: grid; place-items: center; font-size: 24px; }
+    #botones .boton.principal .icono { background: var(--degradado); border: none; }
+
+    /* Pantalla de inicio */
+    #inicio { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; padding: 24px;
+              background: radial-gradient(circle at 20% 10%, rgba(251,146,60,0.35), transparent 50%),
+                          radial-gradient(circle at 90% 90%, rgba(236,72,153,0.35), transparent 50%), #0b0b12; }
+    #inicio[hidden] { display: none; }
+    #inicio .contenido { max-width: 420px; text-align: center; padding: 32px 24px; }
+    #inicio .logo { font-size: 64px; }
+    #inicio h1 { font-size: 1.9em; margin: 8px 0; line-height: 1.15; }
+    #inicio h1 span { background: var(--degradado); -webkit-background-clip: text; background-clip: text; color: transparent; }
+    #inicio p { color: var(--suave); margin: 0 0 22px; }
+    #botonCamara { width: 100%; min-height: 60px; border: none; border-radius: 18px; background: var(--degradado);
+                   color: #fff; font: inherit; font-weight: 700; font-size: 1.1em; cursor: pointer;
+                   box-shadow: 0 10px 30px rgba(236, 72, 153, 0.4); }
+    #avisoInicio { margin-top: 14px; color: var(--suave); min-height: 1.4em; }
+
+    /* Panel que sube desde abajo */
+    #fondoPanel { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 8; opacity: 0;
+                  pointer-events: none; transition: opacity 0.25s; }
+    #panel { position: fixed; left: 0; right: 0; bottom: 0; z-index: 9; max-height: 82vh; overflow-y: auto;
+             background: linear-gradient(to bottom, rgba(43,11,63,0.96), rgba(20,6,31,0.97)); border-radius: 28px 28px 0 0; padding: 10px 18px 30px;
+             transform: translateY(105%); transition: transform 0.3s ease; max-width: 640px; margin: 0 auto;
+             backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border-top: 1px solid var(--borde); }
+    body.panelAbierto #panel { transform: none; }
+    body.panelAbierto #fondoPanel { opacity: 1; pointer-events: auto; }
+    #panel .asa { width: 44px; height: 5px; border-radius: 3px; background: rgba(255,255,255,0.3); margin: 4px auto 10px; }
+    #panel header { display: flex; justify-content: space-between; align-items: center; }
+    #panel h2 { margin: 0; font-size: 1.3em; }
+    #pestanas { display: flex; gap: 8px; margin: 14px 0; }
+    #pestanas button { flex: 1; min-height: 48px; border-radius: 14px; border: 1px solid var(--borde);
+                       background: rgba(255,255,255,0.06); color: var(--texto); font: inherit; font-weight: 600; cursor: pointer; }
+    #pestanas button[aria-selected="true"] { background: var(--degradado); border-color: transparent; }
+    .seccion[hidden] { display: none; }
+    label { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px;
+            border-bottom: 1px solid var(--borde); }
+    input[type=checkbox] { appearance: none; width: 52px; height: 30px; border-radius: 15px; background: rgba(255,255,255,0.2);
+                           position: relative; cursor: pointer; flex: none; transition: background 0.2s; }
+    input[type=checkbox]::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px;
+                                  border-radius: 50%; background: #fff; transition: transform 0.2s; }
+    input[type=checkbox]:checked { background: var(--degradado); }
+    input[type=checkbox]:checked::after { transform: translateX(22px); }
+
+    #letras { display: grid; grid-template-columns: repeat(auto-fill, minmax(70px, 1fr)); gap: 10px; }
+    .letra { border-radius: 16px; padding: 10px 4px; text-align: center; background: rgba(255,255,255,0.06);
+             border: 1px solid var(--borde); }
+    .letra b { font-size: 1.6em; display: block; }
+    .letra.activa { border-color: var(--naranja); }
+    .letra.hecha { border-color: var(--bien); }
+    #dedos, #numeros, #fuente { color: var(--suave); font-size: 0.85em; margin-top: 8px; }
+    #numeros { font-family: monospace; }
+    #entrenar p { color: var(--suave); font-size: 0.9em; }
+    #entrenar button, #botonesLetras button { font: inherit; color: var(--texto); background: rgba(255,255,255,0.08);
+             border: 1px solid var(--borde); border-radius: 12px; min-height: 48px; padding: 8px 14px; margin: 6px 6px 0 0; cursor: pointer; }
+    #botonesLetras button { min-width: 52px; }
+    #botonesLetras button.elegida { background: var(--degradado); border-color: transparent; }
+
+    button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+
+    /* Letra que vuela a la palabra */
+    .volando { position: fixed; z-index: 4; font-weight: 800; pointer-events: none; color: var(--bien); }
+    @keyframes parpadeo { 50% { opacity: 0; } }
+    @keyframes salto { 0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); } }
+    #anillo.salta { animation: salto 0.45s ease; }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::after { animation: none !important; transition: none !important; }
+    }
+    .oculto { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    @media (min-width: 900px) { #abajo { left: auto; right: 24px; width: 440px; } }
+
+    /* Ambiente Miami de noche: atardecer rosa y naranja, neón turquesa y palmeras */
+    :root { --naranja: #ffb347; --rosa: #ff2e93; --neon: #2de2e6;
+            --degradado: linear-gradient(135deg, #ffb347, #ff6b6b 45%, #ff2e93);
+            --cristal: rgba(20, 6, 31, 0.55); --borde: rgba(255, 120, 200, 0.28); }
+    body { background: #14061f; }
+    .ico { width: 26px; height: 26px; }
+    #botonGrabar .ico, #botonDescargar .ico { width: 18px; height: 18px; vertical-align: -3px; }
+    #escenario { background: linear-gradient(to bottom, #14061f 0%, #3a0f4f 45%, #a8326e 78%, #ff8a5c 100%); }
+    #inicio { background:
+        linear-gradient(to bottom, #14061f 0%, #2b0b3f 40%, #7a1f63 72%, #ff6b6b 100%); }
+    #inicio::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 32%; opacity: 0.35;
+        background-image: linear-gradient(var(--neon) 1px, transparent 1px), linear-gradient(90deg, var(--neon) 1px, transparent 1px);
+        background-size: 40px 40px; transform: perspective(300px) rotateX(60deg); transform-origin: bottom; }
+    #inicio .contenido { position: relative; }
+    #inicio .logo { width: 210px; height: auto; display: block; margin: 0 auto 6px; filter: drop-shadow(0 0 12px rgba(255,46,147,0.6)); }
+    .antetitulo { font-family: "Poppins", Arial, sans-serif; font-weight: 700; text-transform: uppercase; letter-spacing: 6px; color: var(--neon) !important;
+                  text-shadow: 0 0 10px var(--neon); margin: 0 !important; font-size: 0.95em; }
+    #inicio h1 { font-family: "Anton", Arial, sans-serif; font-weight: 400; font-size: 3em; text-transform: uppercase;
+                 letter-spacing: 2px; line-height: 1; margin: 6px 0 14px; }
+    #inicio h1 span { text-shadow: none; }
+    #palabraTexto { font-family: "Anton", Arial, sans-serif; font-weight: 400; letter-spacing: 5px;
+                    text-shadow: 0 0 12px rgba(255, 46, 147, 0.7); }
+    #letraGrande { font-family: "Anton", Arial, sans-serif; font-weight: 400; text-shadow: 0 0 14px rgba(45, 226, 230, 0.8); }
+    #pista { stroke: rgba(45, 226, 230, 0.2); }
+    #botones .boton.principal .icono { box-shadow: 0 0 18px rgba(255, 46, 147, 0.7); }
+    .redondo, #botones .boton .icono { color: #fff; }
+    #botonMenu { color: var(--neon); }
+    .letra b { font-family: "Anton", Arial, sans-serif; font-weight: 400; }
+    #botonCamara { font-family: "Anton", Arial, sans-serif; font-weight: 400; letter-spacing: 2px;
+                   text-transform: uppercase; font-size: 1.3em; box-shadow: 0 0 24px rgba(255, 46, 147, 0.6); }
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE v17</h1>
-  <h2>Letras disponibles</h2>
-  <div id="letras"></div>
-
-  <div id="fuente"></div>
-  <p id="estado">Pulsa «Empezar cámara» y pon la mano delante con los dedos hacia arriba.</p>
-  <div id="dedos"></div>
-  <div id="numeros" style="font-size:11px;color:#444444;font-family:monospace;min-height:28px;"></div>
-  <div id="resultado">—</div>
-  <button id="botonCamara">Empezar cámara</button>
-  <button onclick="borrarPalabra()">Borrar palabra</button>
-  <button onclick="leerPalabra()">Decir palabra</button>
-  <label style="display:block; margin-top:10px;">
-    <input type="checkbox" id="verNumeros"> Mostrar el número de cada punto
-  </label>
-  <label style="display:block; margin-top:6px;">
-    <input type="checkbox" id="usarReglas"> Usar las reglas de reglas.js en vez de la IA
-  </label>
-  <details id="entrenar">
-    <summary>Entrenar la IA con tu mano</summary>
-    <p style="font-size:13px;margin:6px 0;">1. Empieza la cámara. 2. Elige una letra. 3. Pulsa Grabar, pon la mano en 2 s y haz la letra 3 segundos moviéndola un poco. Graba cada letra 2 o 3 veces. Si la letra lleva movimiento, haz el movimiento entero varias veces durante los 3 segundos. 4. Graba también «Nada» con mano abierta, puño y posturas raras. 5. Pulsa Descargar modelo y mándamelo.</p>
-    <div id="botonesLetras"></div>
-    <button id="botonGrabar">Grabar 3 s</button>
-    <button id="botonBorrarLetra">Borrar esta letra</button>
-    <button id="botonDescargar">Descargar modelo</button>
-    <button id="botonModeloWeb">Usar el modelo de la web</button> <span style="font-size:12px">(borra lo que has grabado)</span>
-    <div id="cuentaEjemplos" style="font-size:13px;margin-top:6px;"></div>
-  </details>
-  <div id="escenario">
+  <div id="escenario" aria-hidden="true">
     <video id="video" autoplay playsinline muted></video>
     <canvas id="lienzo"></canvas>
   </div>
 
+  <!-- Pantalla de inicio -->
+  <section id="inicio" aria-labelledby="tituloInicio">
+    <div class="contenido cristal">
+      <svg class="logo" viewBox="0 0 200 140" aria-hidden="true">
+        <defs>
+          <linearGradient id="sol" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd166"/><stop offset="0.55" stop-color="#ff6b6b"/><stop offset="1" stop-color="#ff2e93"/></linearGradient>
+          <clipPath id="corte"><rect x="0" y="0" width="200" height="104"/></clipPath>
+        </defs>
+        <g clip-path="url(#corte)">
+          <circle cx="100" cy="88" r="56" fill="url(#sol)"/>
+          <g fill="#14061f"><rect x="40" y="70" width="120" height="4"/><rect x="40" y="80" width="120" height="5"/><rect x="40" y="91" width="120" height="7"/></g>
+        </g>
+        <g fill="#14061f">
+          <path d="M28 104c3-22 4-40 2-58l4 0c2 18 1 36-2 58z"/>
+          <path d="M32 46c-10-6-22-4-30 4 10-2 19 0 28 4zM32 46c-4-10-14-16-26-16 9 4 16 10 22 18zM32 46c4-10 14-15 25-14-10 3-17 8-22 16zM32 46c10-4 22-2 29 6-10-3-19-3-27 0z"/>
+          <path d="M170 104c-3-18-3-34 0-50l4 0c-3 16-3 32 0 50z"/>
+          <path d="M172 54c-9-5-19-3-26 3 9-2 17 0 24 4zM172 54c3-9 12-14 22-13-9 3-15 7-19 14zM172 54c9-3 19-1 25 5-9-2-16-2-23 1z"/>
+        </g>
+        <path d="M82 104V64a5 5 0 0 1 10 0v24V52a5 5 0 0 1 10 0v36V56a5 5 0 0 1 10 0v34V70a5 5 0 0 1 10 0v24c0 10-8 10-8 10z" fill="none" stroke="#2de2e6" stroke-width="3.5" stroke-linejoin="round"/>
+        <line x1="10" y1="112" x2="190" y2="112" stroke="#2de2e6" stroke-width="2" opacity="0.7"/>
+      </svg>
+      <p class="antetitulo">Alfabeto LSE</p>
+      <h1 id="tituloInicio">Traductor<br><span>de signos</span></h1>
+      <p>Haz las letras del alfabeto con la mano delante de la cámara. Mantén cada letra 2 segundos. La mano abierta pone un espacio.</p>
+      <!-- v22 -->
+      <button id="botonCamara">Empezar cámara</button>
+      <div id="avisoInicio" role="status" aria-live="polite"></div>
+    </div>
+  </section>
+
+  <!-- Palabra arriba -->
+  <div id="arriba">
+    <div id="palabraCaja" class="cristal" aria-label="Palabra escrita">
+      <span id="palabraTexto" aria-live="polite"></span><span class="cursor" aria-hidden="true"></span>
+    </div>
+    <button class="redondo cristal" id="botonMenu" aria-label="Abrir menú" aria-expanded="false" aria-controls="panel"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="14" y2="17"/></svg></button>
+  </div>
+
+  <!-- Letra actual y botones abajo -->
+  <div id="abajo">
+    <section id="tarjeta" class="cristal" aria-label="Letra que estás haciendo">
+      <div id="anillo">
+        <svg viewBox="0 0 110 110" aria-hidden="true">
+          <defs><linearGradient id="grad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#ffb347"/><stop offset="100%" stop-color="#ff2e93"/>
+          </linearGradient></defs>
+          <circle id="pista" cx="55" cy="55" r="46"/>
+          <circle id="progreso" cx="55" cy="55" r="46"/>
+        </svg>
+        <div id="letraGrande" aria-hidden="true">–</div>
+        <div id="barra" class="oculto" role="progressbar" aria-label="Tiempo con la letra" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></div>
+      </div>
+      <div id="infoActual">
+        <p id="estado" role="status" aria-live="polite">Pon la mano delante.</p>
+        <p id="como"></p>
+      </div>
+    </section>
+    <div id="botones">
+      <button class="boton" onclick="borrarUltima()"><span class="icono cristal"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 5H9l-6 7 6 7h12z"/><line x1="12" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="12" y2="15"/></svg></span>Borrar letra</button>
+      <button class="boton principal" onclick="leerPalabra()"><span class="icono"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/><path d="M19 6a8.5 8.5 0 0 1 0 12"/></svg></span>Decir</button>
+      <button class="boton" onclick="borrarPalabra()"><span class="icono cristal"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><line x1="10" y1="11" x2="10" y2="16"/><line x1="14" y1="11" x2="14" y2="16"/></svg></span>Borrar todo</button>
+    </div>
+  </div>
+  <div id="resultado" class="oculto" aria-live="polite"></div>
+
+  <!-- Panel con el alfabeto, las opciones y el entrenamiento -->
+  <div id="fondoPanel" onclick="cerrarPanel()"></div>
+  <section id="panel" role="dialog" aria-modal="true" aria-labelledby="tituloPanel">
+    <div class="asa" aria-hidden="true"></div>
+    <header>
+      <h2 id="tituloPanel" style="font-family:Anton,Arial,sans-serif;font-weight:400;letter-spacing:2px;text-transform:uppercase">Menú</h2>
+      <button class="redondo" style="background:rgba(255,255,255,0.1);border:none" onclick="cerrarPanel()" aria-label="Cerrar menú"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg></button>
+    </header>
+    <div id="pestanas" role="tablist">
+      <button role="tab" aria-selected="true" data-seccion="secAlfabeto">Alfabeto</button>
+      <button role="tab" aria-selected="false" data-seccion="secOpciones">Opciones</button>
+      <button role="tab" aria-selected="false" data-seccion="entrenar">Entrenar</button>
+    </div>
+
+    <div id="secAlfabeto" class="seccion" role="tabpanel">
+      <div id="letras"></div>
+    </div>
+
+    <div id="secOpciones" class="seccion" role="tabpanel" hidden>
+      <label>Texto más grande <input type="checkbox" id="textoGrande"></label>
+      <label>Vibrar al escribir una letra <input type="checkbox" id="vibrar" checked></label>
+      <label>Decir cada letra en voz alta <input type="checkbox" id="hablar" checked></label>
+      <label>Mostrar el número de cada punto <input type="checkbox" id="verNumeros"></label>
+      <label>Usar las reglas de reglas.js en vez de la IA <input type="checkbox" id="usarReglas"></label>
+      <div id="fuente"></div>
+      <div id="dedos"></div>
+      <div id="numeros"></div>
+    </div>
+
+    <div id="entrenar" class="seccion" role="tabpanel" hidden>
+      <p>1. Elige una letra. 2. Pulsa Grabar, pon la mano en 2 s y haz la letra 3 segundos moviéndola un poco. Graba cada letra 2 o 3 veces. Si la letra lleva movimiento, haz el movimiento entero. 3. Graba también «Nada» con puño y posturas raras. 4. Pulsa Descargar modelo.</p>
+      <div id="botonesLetras"></div>
+      <button id="botonGrabar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6" fill="currentColor"/></svg> Grabar 3 s</button>
+      <button id="botonBorrarLetra">Borrar esta letra</button>
+      <button id="botonDescargar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg> Descargar modelo</button>
+      <button id="botonModeloWeb">Usar el modelo de la web</button>
+      <p>Usar el modelo de la web borra lo que has grabado.</p>
+      <div id="cuentaEjemplos" style="font-size:0.85em"></div>
+    </div>
+  </section>
+
   <!-- Las reglas de los gestos están en reglas.js -->
-  <script src="reglas.js?v=17"></script>
+  <script src="reglas.js?v=22"></script>
   <!-- La IA entrenable está en ia.js -->
-  <script src="ia.js?v=17"></script>
+  <script src="ia.js?v=22"></script>
 
   <script>
     // Funciones que usa reglas.js
     function mostrar(texto, color) {
-      const r = document.getElementById("resultado");
-      r.textContent = texto;
-      r.style.color = color || "#000000";
+      document.getElementById("resultado").textContent = texto;
+      document.getElementById("palabraTexto").textContent = palabra.replace(/ /g, "␣");
+    }
+    function abrirPanel() {
+      document.body.classList.add("panelAbierto");
+      document.getElementById("botonMenu").setAttribute("aria-expanded", "true");
+    }
+    function cerrarPanel() {
+      document.body.classList.remove("panelAbierto");
+      document.getElementById("botonMenu").setAttribute("aria-expanded", "false");
+    }
+    document.getElementById("botonMenu").addEventListener("click", abrirPanel);
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") cerrarPanel(); });
+    for (const b of document.querySelectorAll("#pestanas button")) {
+      b.addEventListener("click", () => {
+        for (const o of document.querySelectorAll("#pestanas button")) {
+          o.setAttribute("aria-selected", String(o === b));
+          document.getElementById(o.dataset.seccion).hidden = o !== b;
+        }
+      });
     }
     function decir(frase) {
+      // Las letras sueltas solo se dicen si está marcada la opción
+      const hablar = document.getElementById("hablar");
+      if (hablar && !hablar.checked) return;
+      hablarYa(frase);
+    }
+    function hablarYa(frase) {
       const voz = new SpeechSynthesisUtterance(frase);
       voz.lang = "es-ES";
       window.speechSynthesis.cancel();
       window.speechSynthesis.speak(voz);
     }
+    // Decir palabra siempre habla, aunque las letras vayan sin voz
+    function leerPalabra() {
+      if (palabra !== "") hablarYa(palabra);
+    }
+    function borrarUltima() {
+      palabra = palabra.slice(0, -1);
+      mostrar("Última letra borrada");
+    }
+    document.getElementById("textoGrande").addEventListener("change", (e) => {
+      document.documentElement.style.setProperty("--escala", e.target.checked ? 1.25 : 1);
+    });
+
+    // Cómo se hace cada letra. Las de movimiento parten de otra forma
+    const COMO = Object.assign({}, LETRAS, {
+      J: "Forma de I y haz una curva con la muñeca",
+      Y: "Forma de I y mueve el meñique",
+      Z: "Forma de I y dibuja una Z en el aire",
+      V: "Forma de U y mueve la mano",
+      "Ñ": "Forma de N y mueve la mano",
+      LL: "Forma de L y mueve la mano",
+      RR: "Forma de R y mueve la mano",
+      espacio: "Mano abierta con los cinco dedos separados",
+    });
 
     // Todas las letras que se pueden entrenar. Las que llevan movimiento
     // se entrenan con la forma quieta de la mano.
@@ -96,7 +360,8 @@
         div.className = "letra";
         div.id = "letra-" + letra;
         const reglas = document.getElementById("usarReglas").checked;
-        div.innerHTML = "<b>" + letra + "</b><span>" + (reglas && LETRAS[letra] ? LETRAS[letra] : "") + "</span>";
+        div.innerHTML = "<b>" + letra + "</b>";
+        div.title = COMO[letra] || "";
         cajaLetras.appendChild(div);
       }
     }
@@ -335,7 +600,8 @@
     // La IA ya conoce las letras con movimiento. Esto es una ayuda por si
     // ve la forma base y nota el movimiento.
     const CON_MOVIMIENTO = {
-      I: { dedo: "Y", mano: "J" },
+      I: { dedo: "Y", mano: "J", zeta: "Z" },
+      U: { dedo: "V", mano: "V", zeta: "V" },
       N: { dedo: "Ñ", mano: "Ñ" },
       L: { dedo: "LL", mano: "LL" },
       R: { dedo: "RR", mano: "RR" },
@@ -405,41 +671,77 @@
       return null;
     }
 
-    function marcarTarjeta(letra, clase) {
+    const letraGrande = document.getElementById("letraGrande");
+    const anillo = document.getElementById("anillo");
+    const progreso = document.getElementById("progreso");
+    const barra = document.getElementById("barra");
+    const como = document.getElementById("como");
+    const VUELTA = 289; // largo del círculo del anillo
+    const sinMovimiento = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    // La letra aceptada vuela desde el anillo hasta la palabra
+    function volarLetra(texto) {
+      if (sinMovimiento) return;
+      const desde = letraGrande.getBoundingClientRect();
+      const hasta = document.querySelector("#palabraCaja .cursor").getBoundingClientRect();
+      const v = document.createElement("div");
+      v.className = "volando";
+      v.textContent = texto;
+      v.style.fontSize = getComputedStyle(letraGrande).fontSize;
+      v.style.left = desde.left + desde.width / 2 - 15 + "px";
+      v.style.top = desde.top + desde.height / 2 - 30 + "px";
+      document.body.appendChild(v);
+      const dx = hasta.left - (desde.left + desde.width / 2 - 15);
+      const dy = hasta.top - (desde.top + desde.height / 2 - 30);
+      v.animate(
+        [{ transform: "translate(0,0) scale(1)", opacity: 1 },
+         { transform: `translate(${dx}px, ${dy}px) scale(0.45)`, opacity: 0.2 }],
+        { duration: 650, easing: "cubic-bezier(.5,-0.2,.3,1)" }
+      ).onfinish = () => v.remove();
+    }
+
+    function marcarTarjeta(letra, clase, pct) {
       for (const t of document.querySelectorAll(".letra")) {
         t.classList.remove("activa", "hecha");
         if (t.id === "letra-" + letra) t.classList.add(clase);
       }
+      const hecha = clase === "hecha";
+      if (!letra) {
+        const enPausa = performance.now() - ultimaLetra < PAUSA_ENTRE_LETRAS;
+        if (anillo.classList.contains("hecha") && enPausa) return;
+        letraGrande.textContent = "–";
+        como.textContent = "";
+        pct = 0;
+      } else {
+        letraGrande.textContent = letra === ESPACIO ? "␣" : letra;
+        como.textContent = COMO[letra] || "";
+      }
+      const antes = anillo.classList.contains("hecha");
+      anillo.classList.toggle("hecha", hecha);
+      const valor = hecha ? 100 : pct || 0;
+      progreso.style.strokeDashoffset = String(VUELTA * (1 - valor / 100));
+      barra.setAttribute("aria-valuenow", String(valor));
+      if (hecha && !antes) {
+        anillo.classList.remove("salta");
+        void anillo.offsetWidth;
+        anillo.classList.add("salta");
+        volarLetra(letraGrande.textContent);
+        if (document.getElementById("vibrar").checked && navigator.vibrate) navigator.vibrate(120);
+      }
     }
 
-    function dibujar(p) {
-      ctx.clearRect(0, 0, lienzo.width, lienzo.height);
-      if (!p) return;
-      const w = lienzo.width, h = lienzo.height;
-      ctx.strokeStyle = "#00e676";
-      ctx.lineWidth = 3;
-      for (const [a, b] of UNIONES) {
-        ctx.beginPath();
-        ctx.moveTo(p[a].x * w, p[a].y * h);
-        ctx.lineTo(p[b].x * w, p[b].y * h);
-        ctx.stroke();
-      }
-      p.forEach((pt, i) => {
-        ctx.fillStyle = "#ff1744";
-        ctx.beginPath();
-        ctx.arc(pt.x * w, pt.y * h, 5, 0, 2 * Math.PI);
-        ctx.fill();
-        if (verNumeros.checked) {
-          // el escenario está en espejo: se da la vuelta al texto para que se lea
-          ctx.save();
-          ctx.translate(pt.x * w + 8, pt.y * h - 8);
-          ctx.scale(-1, 1);
-          ctx.fillStyle = "#ffffff";
-          ctx.font = "bold 16px Arial";
-          ctx.fillText(String(i), 0, 0);
-          ctx.restore();
-        }
-      });
+    const ESPACIO = "espacio";
+    // Los cinco dedos estirados y separados. En la B los dedos van juntos
+    // y el pulgar recogido, así que no se confunden
+    function manoAbierta(w) {
+      const dedos = [8, 12, 16, 20].every((t) => levantado(w, t));
+      const separados = distancia(w, 8, 20) > 1.5 * distancia(w, 5, 17);
+      return dedos && separados && pulgarFuera(w) > 0.4;
+    }
+    function ponerEspacio() {
+      palabra += " ";
+      mostrar("espacio   (" + palabra + ")", "#0b5394");
+      decir("espacio");
     }
 
     function procesar(p, w) {
@@ -455,6 +757,13 @@
         // Letras con movimiento: la forma quieta más un movimiento
         if (!reglas) {
           const tipo = tipoMovimiento(p, ahora, video.videoWidth, video.videoHeight);
+          // I, Y, J y Z tienen la misma forma de mano. Manda el movimiento:
+          // quieta es I, meñique es Y, muñeca es J y dibujar es Z
+          if (letra === "Y" || letra === "J" || letra === "Z") letra = "I";
+          // U y V tienen la misma forma. Quieta es U y con movimiento es V
+          if (letra === "V") letra = "U";
+          // Mano abierta con los cinco dedos separados es un espacio
+          if (manoAbierta(w)) letra = ESPACIO;
           if (CON_MOVIMIENTO[letra] && tipo) {
             movHasta = ahora + MANTENER_J;
             movBase = letra;
@@ -478,7 +787,7 @@
       numeros.textContent = p ? numerosDedos(w) : "";
       if (ahora - ultimaLetra < PAUSA_ENTRE_LETRAS) {
         const faltan = Math.ceil((PAUSA_ENTRE_LETRAS - (ahora - ultimaLetra)) / 1000);
-        estado.textContent = "Cambia de signo. Siguiente letra en " + faltan + " s";
+        estado.textContent = "¡Hecho! Siguiente letra en " + faltan + " s";
       } else if (!p) {
         estado.textContent = "No veo la mano. Ponla delante con buena luz.";
         marcarTarjeta(null);
@@ -487,10 +796,10 @@
         marcarTarjeta(null);
       } else if (gesto && !ejecutado) {
         const pct = Math.min(100, Math.round(((ahora - desde) / TIEMPO_MANTENER) * 100));
-        estado.textContent = "Letra " + gesto + ": mantén quieta " + pct + " %";
-        marcarTarjeta(gesto, "activa");
+        estado.textContent = (gesto === ESPACIO ? "Espacio" : "Letra " + gesto) + ". Mantenla quieta";
+        marcarTarjeta(gesto, "activa", pct);
       } else if (!gesto) {
-        estado.textContent = "Mano bien puesta. Haz una de las letras de arriba.";
+        estado.textContent = "Mano bien puesta. Haz una letra.";
         marcarTarjeta(null);
       }
 
@@ -501,7 +810,8 @@
         ejecutado = true;
         ultimaLetra = ahora;
         marcarTarjeta(gesto, "hecha");
-        if (ACCIONES[gesto]) ACCIONES[gesto]();
+        if (gesto === ESPACIO) ponerEspacio();
+        else if (ACCIONES[gesto]) ACCIONES[gesto]();
         else anadirLetra(gesto);
       }
     }
@@ -528,7 +838,8 @@
 
     document.getElementById("botonCamara").addEventListener("click", async () => {
       try {
-        estado.textContent = "Cargando el modelo… la primera vez tarda unos segundos.";
+        const aviso = document.getElementById("avisoInicio");
+        aviso.textContent = "Cargando el modelo… la primera vez tarda unos segundos.";
         if (!detector) detector = await crearDetector();
         const flujo = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
@@ -537,9 +848,10 @@
         video.srcObject = flujo;
         await video.play();
         estado.textContent = "Cámara lista. Haz una letra con la mano.";
+        document.getElementById("inicio").hidden = true;
         requestAnimationFrame(bucle);
       } catch (e) {
-        estado.textContent = "Error: " + e.message + ". Comprueba https, el permiso de cámara y tu internet.";
+        document.getElementById("avisoInicio").textContent = "Error: " + e.message + ". Comprueba https, el permiso de cámara y tu internet.";
       }
     });
   </script>
