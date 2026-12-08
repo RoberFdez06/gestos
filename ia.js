@@ -1,9 +1,9 @@
 // ia.js · IA del alfabeto dactilológico LSE
 //
 // Dos partes:
-//  1. Una red neuronal ya entrenada (red_lse.json) con manos reales de dos
-//     personas haciendo 22 letras LSE. Se entrenó con manos giradas, con
-//     dedos más largos y más cortos y con la mano reflejada (zurdos).
+//  1. Una red neuronal ya entrenada (red_lse.json) con manos reales de siete
+//     personas haciendo las 30 letras LSE y una clase «nada». Se entrenó con
+//     manos giradas, con dedos más largos y más cortos y con la mano reflejada.
 //  2. Tus propios ejemplos (k vecinos más cercanos). Si grabas una letra con
 //     tu mano, tus ejemplos mandan sobre la red para esa forma.
 //
@@ -15,6 +15,7 @@ const VOTOS_IA = 5; // de esos K, cuántos deben ser la misma letra
 const COPIAS = 6; // copias deformadas de cada ejemplo grabado
 const PROB_MIN = 0.6; // seguridad mínima de la red para aceptar una letra
 const NADA = "nada"; // clase para posturas que no son letras
+
 const TAM_DATOS = 63; // números por ejemplo
 const VERSION_DATOS = 2; // cambia si cambia la forma de calcular los números
 
@@ -148,7 +149,7 @@ function hayRed() {
 
 // Letras que se pueden reconocer: las de la red y las que tú hayas grabado
 function letrasDisponibles() {
-  const s = new Set(red ? red.clases : []);
+  const s = new Set(red ? red.clases.filter((l) => l !== NADA) : []);
   for (const e of modelo.ejemplos) if (e.letra !== NADA) s.add(e.letra);
   return [...s];
 }
@@ -174,7 +175,7 @@ function reconocerIA(p, ancho, alto) {
   }
   if (red) {
     const r = predecirRed(x);
-    if (r.prob >= PROB_MIN) return r.letra;
+    if (r.prob >= PROB_MIN) return r.letra === NADA ? null : r.letra;
   }
   return null;
 }

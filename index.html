@@ -28,7 +28,7 @@
   </style>
 </head>
 <body>
-  <h1>Traductor de signos LSE v12</h1>
+  <h1>Traductor de signos LSE v17</h1>
   <h2>Letras disponibles</h2>
   <div id="letras"></div>
 
@@ -48,12 +48,12 @@
   </label>
   <details id="entrenar">
     <summary>Entrenar la IA con tu mano</summary>
-    <p style="font-size:13px;margin:6px 0;">1. Empieza la cámara. 2. Elige una letra. 3. Pulsa Grabar, pon la mano en 2 s y haz la letra 3 segundos moviéndola un poco. Graba cada letra 2 o 3 veces. Si la letra lleva movimiento, haz solo la forma quieta. 4. Graba también «Nada» con mano abierta, puño y posturas raras. 5. Pulsa Descargar modelo y mándamelo.</p>
+    <p style="font-size:13px;margin:6px 0;">1. Empieza la cámara. 2. Elige una letra. 3. Pulsa Grabar, pon la mano en 2 s y haz la letra 3 segundos moviéndola un poco. Graba cada letra 2 o 3 veces. Si la letra lleva movimiento, haz el movimiento entero varias veces durante los 3 segundos. 4. Graba también «Nada» con mano abierta, puño y posturas raras. 5. Pulsa Descargar modelo y mándamelo.</p>
     <div id="botonesLetras"></div>
     <button id="botonGrabar">Grabar 3 s</button>
     <button id="botonBorrarLetra">Borrar esta letra</button>
     <button id="botonDescargar">Descargar modelo</button>
-    <button id="botonModeloWeb">Usar el modelo de la web</button>
+    <button id="botonModeloWeb">Usar el modelo de la web</button> <span style="font-size:12px">(borra lo que has grabado)</span>
     <div id="cuentaEjemplos" style="font-size:13px;margin-top:6px;"></div>
   </details>
   <div id="escenario">
@@ -62,9 +62,9 @@
   </div>
 
   <!-- Las reglas de los gestos están en reglas.js -->
-  <script src="reglas.js?v=12"></script>
+  <script src="reglas.js?v=17"></script>
   <!-- La IA entrenable está en ia.js -->
-  <script src="ia.js?v=12"></script>
+  <script src="ia.js?v=17"></script>
 
   <script>
     // Funciones que usa reglas.js
@@ -111,6 +111,13 @@
     const TIEMPO_MANTENER = 2000; // ms que hay que mantener la letra quieta
     const PAUSA_ENTRE_LETRAS = 3000; // ms de espera tras una letra antes de aceptar otra
     const SUAVIZADO = 0.5; // mezcla cada fotograma con el anterior para quitar temblor
+    const VENTANA_MOV = 900; // ms que se miran para ver si hay movimiento
+    const MOV_MENIQUE = 0.55; // cuánto se mueve el meñique, en tamaños de palma
+    const MOV_GIRO = 35; // grados que debe girar la mano
+    const MOV_MANO = 0.8; // cuánto se desplaza la muñeca, en tamaños de palma
+    const VENTANA_Z = 1800; // ms que se miran para ver si se dibuja una Z
+    const TRAMO_Z = 0.6; // largo mínimo de cada raya de la Z, en tamaños de palma
+    const MANTENER_J = 2500; // ms que sigue valiendo la J tras el movimiento
     const VENTANA = 12; // fotogramas que se miran para votar
     const VOTOS_MIN = 9; // de esos, cuántos deben dar la misma letra
 
@@ -176,7 +183,13 @@
       cuentaEjemplos.textContent = "Tus ejemplos: " +
         [...entrenadas, NADA].map((l) => l + " " + (c[l] || 0)).join(" · ");
       const orden = (a, b) => ALFABETO.indexOf(a.slice(0, 1)) - ALFABETO.indexOf(b.slice(0, 1)) || a.length - b.length;
-      pintarLetras(usarReglas.checked ? Object.keys(LETRAS) : letrasDisponibles().sort(orden));
+      const lista = usarReglas.checked ? Object.keys(LETRAS) : letrasDisponibles();
+      if (!usarReglas.checked) {
+        for (const [base, mov] of [["I","J"],["I","Y"],["N","Ñ"],["L","LL"],["R","RR"]]) {
+          if (lista.includes(base) && !lista.includes(mov)) lista.push(mov);
+        }
+      }
+      pintarLetras(lista.sort(orden));
     }
 
     async function cargarModeloInicial() {
@@ -244,7 +257,18 @@
       a.download = "modelo.json";
       a.click();
     };
+    // Este botón BORRA lo que has grabado. Pide pulsar dos veces.
+    let avisoBorrar = 0;
     document.getElementById("botonModeloWeb").onclick = async () => {
+      const boton = document.getElementById("botonModeloWeb");
+      if (performance.now() > avisoBorrar) {
+        avisoBorrar = performance.now() + 5000;
+        boton.textContent = "¿Seguro? Se borra lo que grabaste. Pulsa otra vez";
+        setTimeout(() => { boton.textContent = "Usar el modelo de la web"; }, 5000);
+        return;
+      }
+      avisoBorrar = 0;
+      boton.textContent = "Usar el modelo de la web";
       try { localStorage.removeItem(GUARDADO); } catch (e) {}
       cargarModelo(null);
       await cargarModeloInicial();
@@ -303,6 +327,84 @@
       return null;
     }
 
+    // En LSE la J, la Ñ, la LL y la RR son otra letra con movimiento.
+    // Se guardan los últimos fotogramas y se mira si el meñique se mueve o si la mano gira.
+    const trazo = [];
+    // forma quieta -> letra que sale si además hay movimiento
+    // La I tiene tres: mover el meñique da Y, la curva de la muñeca da J y dibujar una Z da Z
+    // La IA ya conoce las letras con movimiento. Esto es una ayuda por si
+    // ve la forma base y nota el movimiento.
+    const CON_MOVIMIENTO = {
+      I: { dedo: "Y", mano: "J" },
+      N: { dedo: "Ñ", mano: "Ñ" },
+      L: { dedo: "LL", mano: "LL" },
+      R: { dedo: "RR", mano: "RR" },
+    };
+    let movHasta = 0;
+    let movBase = null;
+    let movLetra = null;
+    const camino = [];
+    // La Z se dibuja moviendo toda la mano: derecha, diagonal, derecha.
+    // Se cuenta cuántas veces cambia de sentido en horizontal.
+    function dibujaZ(p, ahora, ancho, alto) {
+      const ax = ancho || 1, ay = alto || 1;
+      const tam = Math.hypot((p[9].x - p[0].x) * ax, (p[9].y - p[0].y) * ay) || 1;
+      // se sigue la muñeca: así mover solo el meñique, que es la Y, no cuenta como Z
+      camino.push({ t: ahora, x: p[0].x * ax / tam, y: p[0].y * ay / tam });
+      while (camino.length && ahora - camino[0].t > VENTANA_Z) camino.shift();
+      if (camino.length < 10) return false;
+      // sentido: 1 derecha, -1 izquierda. Cada vuelta larga cuenta como un tramo nuevo
+      let tramos = 0, sentido = 0, pico = camino[0].x;
+      for (const f of camino) {
+        if (sentido === 0) {
+          if (Math.abs(f.x - pico) > TRAMO_Z) { sentido = Math.sign(f.x - pico); pico = f.x; }
+        } else if (sentido > 0) {
+          if (f.x > pico) pico = f.x;
+          else if (pico - f.x > TRAMO_Z) { tramos++; sentido = -1; pico = f.x; }
+        } else {
+          if (f.x < pico) pico = f.x;
+          else if (f.x - pico > TRAMO_Z) { tramos++; sentido = 1; pico = f.x; }
+        }
+      }
+      let minY = 1e9, maxY = -1e9;
+      for (const f of camino) { minY = Math.min(minY, f.y); maxY = Math.max(maxY, f.y); }
+      return tramos >= 2 && maxY - minY > TRAMO_Z * 0.5;
+    }
+    // Mira dos cosas en los últimos fotogramas:
+    // dedo: el meñique se mueve respecto a la palma y la mano no gira
+    // mano: la muñeca gira o la mano entera se desplaza
+    function tipoMovimiento(p, ahora, ancho, alto) {
+      const ax = ancho || 1, ay = alto || 1;
+      const vx = (p[9].x - p[0].x) * ax, vy = (p[9].y - p[0].y) * ay;
+      const tam = Math.hypot(vx, vy) || 1;
+      const ux = vx / tam, uy = vy / tam; // eje de la palma
+      const dx = (p[20].x - p[0].x) * ax, dy = (p[20].y - p[0].y) * ay;
+      trazo.push({
+        t: ahora,
+        // meñique medido con la palma como referencia: girar la mano no lo cambia
+        mx: (dx * uy - dy * ux) / tam,
+        my: (dx * ux + dy * uy) / tam,
+        // posición de la muñeca en tamaños de palma
+        wx: p[0].x * ax / tam,
+        wy: p[0].y * ay / tam,
+        g: Math.atan2(vx, -vy) * 180 / Math.PI,
+      });
+      while (trazo.length && ahora - trazo[0].t > VENTANA_MOV) trazo.shift();
+      if (trazo.length < 6) return null;
+      const rango = (k) => {
+        let mn = 1e9, mx = -1e9;
+        for (const f of trazo) { mn = Math.min(mn, f[k]); mx = Math.max(mx, f[k]); }
+        return mx - mn;
+      };
+      const giro = rango("g") > MOV_GIRO;
+      const desplaza = Math.hypot(rango("wx"), rango("wy")) > MOV_MANO;
+      const dedo = Math.hypot(rango("mx"), rango("my")) > MOV_MENIQUE;
+      if (dibujaZ(p, ahora, ancho, alto)) return "zeta";
+      if (giro || desplaza) return "mano";
+      if (dedo) return "dedo";
+      return null;
+    }
+
     function marcarTarjeta(letra, clase) {
       for (const t of document.querySelectorAll(".letra")) {
         t.classList.remove("activa", "hecha");
@@ -350,6 +452,18 @@
       let letra = null;
       if (p && !aviso) {
         letra = reglas ? interpretar(p, w) : reconocerIA(p, video.videoWidth, video.videoHeight);
+        // Letras con movimiento: la forma quieta más un movimiento
+        if (!reglas) {
+          const tipo = tipoMovimiento(p, ahora, video.videoWidth, video.videoHeight);
+          if (CON_MOVIMIENTO[letra] && tipo) {
+            movHasta = ahora + MANTENER_J;
+            movBase = letra;
+            movLetra = CON_MOVIMIENTO[letra][tipo] || CON_MOVIMIENTO[letra].mano;
+          }
+          if (letra === movBase && ahora < movHasta) letra = movLetra;
+        }
+      } else {
+        trazo.length = 0;
       }
       const gesto = votar(letra);
 
