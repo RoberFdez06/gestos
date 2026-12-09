@@ -197,7 +197,7 @@
       <p class="antetitulo">Alfabeto LSE</p>
       <h1 id="tituloInicio">Traductor<br><span>de signos</span></h1>
       <p>Haz las letras del alfabeto con la mano delante de la cámara. Mantén cada letra 2 segundos. La mano abierta pone un espacio.</p>
-      <!-- v23 -->
+      <!-- v25 -->
       <button id="botonCamara">Empezar cámara</button>
       <div id="avisoInicio" role="status" aria-live="polite"></div>
     </div>
@@ -280,9 +280,9 @@
   </section>
 
   <!-- Las reglas de los gestos están en reglas.js -->
-  <script src="reglas.js?v=23"></script>
+  <script src="reglas.js?v=25"></script>
   <!-- La IA entrenable está en ia.js -->
-  <script src="ia.js?v=23"></script>
+  <script src="ia.js?v=25"></script>
 
   <script>
     // Funciones que usa reglas.js
@@ -343,6 +343,15 @@
       RR: "Forma de R y mueve la mano",
       espacio: "Mano abierta con los cinco dedos separados",
     });
+    // En las letras base se explica qué sale con cada movimiento
+    const OPCIONES = {
+      I: "Quieta: I. Curva de muñeca: J. Mueve el meñique: Y. Dibuja una Z: Z",
+      U: "Quieta: U. Muévela: V",
+      L: "Quieta: L. Muévela: LL",
+      R: "Quieta: R. Muévela: RR",
+      N: "Quieta: N. Muévela: Ñ",
+    };
+    for (const b in OPCIONES) COMO[b] = OPCIONES[b];
 
     // Todas las letras que se pueden entrenar. Las que llevan movimiento
     // se entrenan con la forma quieta de la mano.
@@ -376,10 +385,10 @@
     const TIEMPO_MANTENER = 2000; // ms que hay que mantener la letra quieta
     const PAUSA_ENTRE_LETRAS = 3000; // ms de espera tras una letra antes de aceptar otra
     const SUAVIZADO = 0.5; // mezcla cada fotograma con el anterior para quitar temblor
-    const VENTANA_MOV = 900; // ms que se miran para ver si hay movimiento
+    const VENTANA_MOV = 1200; // ms que se miran para ver si hay movimiento
     const MOV_MENIQUE = 0.55; // cuánto se mueve el meñique, en tamaños de palma
-    const MOV_GIRO = 50; // grados que debe girar la mano
-    const MOV_MANO = 1.2; // cuánto se desplaza la muñeca, en tamaños de palma
+    const MOV_GIRO = 40; // grados que debe girar la mano
+    const MOV_MANO = 1.0; // cuánto se desplaza la muñeca, en tamaños de palma
     const VENTANA_Z = 1800; // ms que se miran para ver si se dibuja una Z
     const TRAMO_Z = 0.9; // largo mínimo de cada raya de la Z, en tamaños de palma
     const MANTENER_J = 2500; // ms que sigue valiendo la J tras el movimiento
@@ -611,6 +620,9 @@
     let quietaDesde = null;
     let quietaHasta = 0;
     const FORMA_QUIETA = 600; // ms quieta con la forma base antes de aceptar movimiento
+    let preparada = null;
+    let preparadaHasta = 0;
+    const PREPARADA = 1500; // ms para empezar el movimiento tras la forma quieta
     const MISMA_FORMA = { J: "I", Y: "I", Z: "I", V: "U", "Ñ": "N", LL: "L", RR: "R" };
     let movBase = null;
     let movLetra = null;
@@ -770,8 +782,13 @@
     // y el pulgar recogido, así que no se confunden
     function manoAbierta(w) {
       const dedos = [8, 12, 16, 20].every((t) => levantado(w, t));
-      const separados = distancia(w, 8, 20) > 1.5 * distancia(w, 5, 17);
-      return dedos && separados && pulgarFuera(w) > 0.4;
+      const ancho = distancia(w, 5, 17);
+      // cada dedo separado del de al lado. En la T y en la B hay dedos juntos
+      const separados = distancia(w, 8, 20) > 1.25 * ancho &&
+        distancia(w, 8, 12) > 0.5 * ancho && distancia(w, 12, 16) > 0.5 * ancho && distancia(w, 16, 20) > 0.5 * ancho;
+      // el pulgar sale hacia fuera y lejos del índice
+      const pulgar = pulgarFuera(w) > 0.25 && distancia(w, 4, 5) > 0.8 * ancho && distancia(w, 4, 8) > 1.2 * ancho;
+      return dedos && separados && pulgar;
     }
     function ponerEspacio() {
       palabra += " ";
@@ -804,26 +821,46 @@
           if (letra !== formaBase) {
             formaBase = letra;
             quietaDesde = null;
-            trazo.length = 0;
-            camino.length = 0;
+            // Si hay un movimiento en marcha no se borra el recorrido de la mano
+            const enMarcha = (preparada && ahora < preparadaHasta) || ahora < movHasta;
+            if (!enMarcha) {
+              trazo.length = 0;
+              camino.length = 0;
+            }
           }
           if (!tipo) {
             if (quietaDesde === null) quietaDesde = ahora;
             quietaHasta = ahora;
           }
           const estuvoQuieta = quietaDesde !== null && quietaHasta - quietaDesde >= FORMA_QUIETA;
-          if (CON_MOVIMIENTO[letra] && tipo && estuvoQuieta) {
+          // Tras ver la forma quieta queda preparada un rato. Así, si al girar la muñeca
+          // la IA deja de ver la I, el movimiento sigue contando para la J
+          if (CON_MOVIMIENTO[letra] && estuvoQuieta && ahora >= movHasta) {
+            preparada = letra;
+            preparadaHasta = ahora + PREPARADA;
+          }
+          if (tipo && preparada && ahora < preparadaHasta && ahora >= movHasta) {
             movHasta = ahora + MANTENER_J;
-            movBase = letra;
-            movLetra = CON_MOVIMIENTO[letra][tipo] || CON_MOVIMIENTO[letra].mano;
+            movBase = preparada;
+            movLetra = CON_MOVIMIENTO[preparada][tipo] || CON_MOVIMIENTO[preparada].mano;
+            preparada = null;
+            // Para otra letra con movimiento hay que volver a dejar la mano quieta
+            quietaDesde = null;
+          }
+          // Si después de una J se completa el dibujo de la Z, gana la Z
+          if (tipo === "zeta" && ahora < movHasta && movBase && CON_MOVIMIENTO[movBase].zeta) {
+            movLetra = CON_MOVIMIENTO[movBase].zeta;
+            movHasta = ahora + MANTENER_J;
           }
           // Si se mueve sin haber estado quieta antes, se empieza a contar de nuevo
           if (tipo && !estuvoQuieta) quietaDesde = null;
-          if (letra === movBase && ahora < movHasta) letra = movLetra;
+          if (ahora < movHasta) letra = movLetra;
         }
       } else {
         trazo.length = 0;
         formaBase = null;
+        preparada = null;
+        movHasta = 0;
       }
       const gesto = votar(letra);
 
